@@ -34,7 +34,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   cargarActividades.mockResolvedValue([]);
   cargarEncargados.mockResolvedValue([{ id_encargado: 9, user_id: 90, nombre_encargado: 'Instalador' }]);
-  cargarCentrosClientes.mockResolvedValue([{ id: 1, id_centro: 1, nombre: 'Centro A', cliente_id: 1, cliente: 'Cliente A' }]);
+  cargarCentrosClientes.mockResolvedValue([{ id: 1, id_centro: 1, nombre: 'Centro A', cliente_id: 1, cliente: 'Cliente A', estado: 'activo' }]);
   cargarUsuarios.mockImplementation(async (setter) => setter([{ id: 90, name: 'Instalador', rol: 'tecnico' }]));
   obtenerSoportes.mockResolvedValue([]);
   obtenerBloqueosTecnicos.mockResolvedValue([]);
@@ -122,8 +122,9 @@ test('asignar armado incluye la solicitud de correo y usa la respuesta del backe
   const selectors = within(modal).getAllByRole('combobox');
   const cliente = selectors.find((select) => within(select).queryByRole('option', { name: 'Cliente A' }));
   fireEvent.change(cliente, { target: { value: '1' } });
-  const centro = selectors.find((select) => within(select).queryByRole('option', { name: /Centro A/ }));
-  fireEvent.change(centro, { target: { value: '1' } });
+  const centro = within(modal).getByRole('combobox', { name: 'Centro' });
+  fireEvent.keyDown(centro, { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /Centro A - Cliente A Activo/ }));
   const tecnico = selectors.find((select) => within(select).queryByRole('option', { name: 'Instalador' }));
   fireEvent.change(tecnico, { target: { value: '90' } });
   const checkbox = within(modal).getByRole('checkbox');
@@ -132,6 +133,31 @@ test('asignar armado incluye la solicitud de correo y usa la respuesta del backe
   await act(async () => fireEvent.click(within(modal).getByRole('button', { name: /Guardar asignacion/ })));
   expect(agregarArmado).toHaveBeenCalledWith(expect.objectContaining({ tecnico_id: 90, centro_id: 1, notificar_por_correo: true }));
   expect(screen.getByRole('status')).toHaveTextContent('Armado asignado correctamente. Correo enviado.');
+});
+
+test('asignar armado identifica centros homonimos por estado y guarda el activo', async () => {
+  cargarCentrosClientes.mockResolvedValue([
+    { id: 140, nombre: 'Chidhuapi', cliente_id: 2, cliente: 'Aquachile', estado: 'cese' },
+    { id: 179, nombre: 'chidhuapi', cliente_id: 2, cliente: 'Aquachile', estado: 'activo' },
+  ]);
+  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Calendario /></MemoryRouter>);
+  await waitFor(() => expect(cargarEncargados).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: /Asignar armado/ }));
+  const modal = screen.getByRole('heading', { name: /Asignar armado/ }).closest('.modal-content');
+  const selectors = within(modal).getAllByRole('combobox');
+  const cliente = selectors.find((select) => within(select).queryByRole('option', { name: 'Aquachile' }));
+  fireEvent.change(cliente, { target: { value: '2' } });
+  const centro = within(modal).getByRole('combobox', { name: 'Centro' });
+  fireEvent.keyDown(centro, { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /Chidhuapi - Aquachile Cesado/ }));
+  expect(within(modal).getByRole('status')).toHaveTextContent('Este centro esta cesado');
+  fireEvent.keyDown(centro, { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /chidhuapi - Aquachile Activo/ }));
+  expect(within(modal).queryByRole('status')).not.toBeInTheDocument();
+  const tecnico = selectors.find((select) => within(select).queryByRole('option', { name: 'Instalador' }));
+  fireEvent.change(tecnico, { target: { value: '90' } });
+  await act(async () => fireEvent.click(within(modal).getByRole('button', { name: /Guardar asignacion/ })));
+  expect(agregarArmado).toHaveBeenCalledWith(expect.objectContaining({ tecnico_id: 90, centro_id: 179 }));
 });
 
 test('calendar sends chosen armado together with installer and planned date', async () => {

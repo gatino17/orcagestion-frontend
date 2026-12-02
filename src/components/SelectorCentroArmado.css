@@ -1,0 +1,41 @@
+.selector-centro-armado {
+    --centro-aviso-fondo: #fff7ed;
+    --centro-aviso-color: #9a3412;
+    --centro-aviso-borde: #fdba74;
+    min-width: 0;
+}
+
+.selector-centro-armado__etiqueta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.selector-centro-armado__nombre {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.selector-centro-armado__estado {
+    flex-shrink: 0;
+    border: 1px solid;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.selector-centro-armado__aviso {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border: 1px solid var(--centro-aviso-borde);
+    border-radius: 8px;
+    background: var(--centro-aviso-fondo);
+    color: var(--centro-aviso-color);
+    font-size: 12px;
+    line-height: 1.45;
+}

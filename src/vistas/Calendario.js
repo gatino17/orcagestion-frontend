@@ -31,6 +31,7 @@ import { cargarCentrosClientes } from "../controllers/centrosControllers";
 import { cargarUsuarios } from "../controllers/usuariosControllers";
 import "./Calendario.css";
 import SelectorArmadoInstalacion from '../components/SelectorArmadoInstalacion';
+import SelectorCentroArmado from '../components/SelectorCentroArmado';
 
 const estadoOptions = [
   { label: "Todos los estados", value: "" },
@@ -3108,20 +3109,15 @@ function Calendario() {
                     </select>
                   </div>
                   <div className="col-md-6">
-                    <label>Centro</label>
-                    <select
-                      className="form-control"
+                    <label htmlFor="calendario-centro-armado">Centro</label>
+                    <SelectorCentroArmado
+                      id="calendario-centro-armado"
+                      centros={centrosArmado}
+                      clienteNombre={clientesArmado.find((cliente) => cliente.id === armadoClienteId)?.nombre}
                       value={armadoCentroId}
-                      onChange={(e) => setArmadoCentroId(e.target.value)}
-                      disabled={!armadoClienteId}
-                    >
-                      <option value="">{armadoClienteId ? "Seleccione centro" : "Primero seleccione cliente"}</option>
-                      {centrosArmado.map((centro) => (
-                        <option key={centro.id} value={centro.id}>
-                          {centro.nombre} - {centro.cliente}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setArmadoCentroId}
+                      disabled={!armadoClienteId || guardandoAsignacion}
+                    />
                   </div>
                   <div className="col-md-6">
                     <label>Técnico 1</label>

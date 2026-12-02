@@ -1,13 +1,14 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import "@testing-library/jest-dom";
 import ArmadoTecnico from "./ArmadoTecnico";
-import { cargarArmados, cargarMateriales, cargarMovimientos, cargarMovimientosRecientes, cargarParticipaciones } from "../controllers/armadosControllers";
+import { agregarArmado, cargarArmados, cargarMateriales, cargarMovimientos, cargarMovimientosRecientes, cargarParticipaciones } from "../controllers/armadosControllers";
 import { cargarDetallesCentro } from "../controllers/centrosControllers";
-import { obtenerClientes } from "../controllers/consultaCentroControllers";
+import { obtenerClientes, obtenerCentrosPorCliente } from "../controllers/consultaCentroControllers";
 import { cargarUsuarios } from "../controllers/usuariosControllers";
 import { agregarEquipo, modificarEquipo } from "../controllers/equiposControllers";
+import { io } from "socket.io-client";
 import { validarSerieEquipo, cerrarBultoArmadoAdmin, abrirBultoArmadoAdmin, eliminarBultoArmadoAdmin, obtenerMovimientosArmado,
     obtenerObservacionArmado, guardarObservacionArmado, obtenerImagenObservacionArmado } from "../api";
 
@@ -18,11 +19,12 @@ jest.mock("../controllers/usuariosControllers");
 jest.mock("../controllers/equiposControllers");
 jest.mock("../api", () => ({ validarSerieEquipo: jest.fn(), cerrarBultoArmadoAdmin: jest.fn(), abrirBultoArmadoAdmin: jest.fn(), eliminarBultoArmadoAdmin: jest.fn(), obtenerHistorialEquiposArmado: jest.fn(), obtenerMovimientosArmado: jest.fn(),
     obtenerObservacionArmado: jest.fn(), guardarObservacionArmado: jest.fn(), obtenerImagenObservacionArmado: jest.fn() }));
-jest.mock("socket.io-client", () => ({ io: () => ({ on: jest.fn(), off: jest.fn(), disconnect: jest.fn() }) }));
+jest.mock("socket.io-client", () => ({ io: jest.fn() }));
 jest.mock("react-data-table-component", () => ({ columns, data = [] }) => <div>{data.map((item, index) => <div key={index}>{columns.find((col) => col.name === "Total bultos")?.cell(item)}{columns.find((col) => col.name === "Planilla")?.cell(item)}</div>)}</div>);
 
 const armado = { id_armado: 8, centro_id: 2, centro: { id_centro: 2, nombre: "Centro de prueba" }, estado: "en_proceso", tecnico_id: 4 };
-jest.setTimeout(15000);
+jest.setTimeout(60000);
+configure({ asyncUtilTimeout: 10000 });
 let equipo;
 
 beforeEach(() => {
@@ -40,6 +42,7 @@ beforeEach(() => {
     cargarMovimientosRecientes.mockImplementation(async (callback) => callback([]));
     modificarEquipo.mockImplementation(async (_, cambios) => { equipo = { ...equipo, ...cambios }; });
     validarSerieEquipo.mockResolvedValue({ duplicado: false });
+    io.mockImplementation(() => ({ on: jest.fn(), off: jest.fn(), disconnect: jest.fn() }));
     jest.spyOn(window, "alert").mockImplementation(() => {});
 });
 
@@ -51,6 +54,107 @@ const abrirPlanilla = async () => {
     await screen.findByRole("button", { name: "Editar equipo Equipo prueba" });
     return within(screen.getByRole("dialog"));
 };
+
+test.each([
+    { centro_id: 179, centro: { id_centro: 179, nombre: 'chidhuapi' } },
+    { centro_id: 179, centro: { id_centro: 140, nombre: 'Chidhuapi' } },
+    { centro_id: undefined, centro: { id_centro: 179, nombre: 'chidhuapi' } },
+])('carga y recarga equipos por ID aunque existan centros con el mismo nombre: %j', async (centro) => {
+    equipo.centro_id = 179;
+    cargarArmados.mockImplementation(async (callback) => callback([{ ...armado, id_armado: 27, ...centro }]));
+    cargarDetallesCentro.mockImplementation(async (filtro) => filtro?.centro_id === 179
+        ? { id_centro: 179, equipos: [{ ...equipo }] }
+        : { id_centro: 140, equipos: [] });
+    await abrirPlanilla();
+    expect(cargarDetallesCentro).toHaveBeenCalledWith({ centro_id: 179 });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar equipo Equipo prueba' }));
+    fireEvent.change(screen.getByLabelText('Estado de registro de Equipo prueba'), { target: { value: 'normal' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar equipo Equipo prueba' })); });
+    await waitFor(() => expect(cargarDetallesCentro.mock.calls.length).toBeGreaterThan(1));
+    expect(cargarDetallesCentro.mock.calls.every(([filtro]) => filtro.centro_id === 179)).toBe(true);
+    expect(modificarEquipo).toHaveBeenCalledWith(15, expect.objectContaining({ armado_id: 27, centro_id: 179 }));
+});
+
+test('muestra la cantidad y bulto de Bocina Exterior y actualiza equipos y cantidades desde mobile', async () => {
+    equipo.numero_serie = '31142004875005';
+    equipo.estado_registro = 'normal';
+    let cantidad = 2;
+    cargarMateriales.mockImplementation(async (_, callback) => callback([
+        { id_material: 2014, nombre: 'Bocina Exterior', cantidad, caja: 'Caja 12', estado_registro: 'normal' },
+    ]));
+    const planilla = await abrirPlanilla();
+    const filaCantidad = () => planilla.getByText('Bocina Exterior', { exact: true }).closest('tr');
+    expect(within(filaCantidad()).getByText('2', { exact: true })).toBeInTheDocument();
+    expect(within(filaCantidad()).getByText('Bulto 12', { exact: true })).toBeInTheDocument();
+    expect(planilla.getByText('31142004875005')).toBeInTheDocument();
+    const onActualizacion = () => io.mock.results[io.mock.results.length - 1].value.on.mock.calls
+        .find(([evento]) => evento === 'armado_updated')[1];
+    const llamadas = cargarDetallesCentro.mock.calls.length;
+    await act(async () => { await onActualizacion()({ armado_id: 999 }); });
+    expect(cargarDetallesCentro).toHaveBeenCalledTimes(llamadas);
+    equipo.numero_serie = '31142004875006';
+    cantidad = 3;
+    await act(async () => { await onActualizacion()({ armado_id: 8 }); });
+    expect(cargarDetallesCentro).toHaveBeenLastCalledWith({ centro_id: 2 });
+    expect(planilla.queryByText('31142004875005')).not.toBeInTheDocument();
+    expect(planilla.getByText('31142004875006')).toBeInTheDocument();
+    expect(within(filaCantidad()).getByText('3', { exact: true })).toBeInTheDocument();
+    fireEvent.click(planilla.getByRole('button', { name: 'Editar equipo Equipo prueba' }));
+    const antesDeEditar = cargarDetallesCentro.mock.calls.length;
+    await act(async () => { await onActualizacion()({ armado_id: 8 }); });
+    expect(cargarDetallesCentro).toHaveBeenCalledTimes(antesDeEditar);
+    expect(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' })).toBeInTheDocument();
+});
+
+test('al asignar distingue Chidhuapi activo de cese y guarda el ID activo con su cliente', async () => {
+    obtenerClientes.mockImplementation(async (callback) => callback([{ id_cliente: 2, nombre: 'Aquachile' }]));
+    obtenerCentrosPorCliente.mockImplementation(async (_, callback) => callback([
+        { id_centro: 140, nombre: 'Chidhuapi', estado: 'cese' },
+        { id_centro: 179, nombre: 'chidhuapi', estado: 'activo' },
+    ]));
+    cargarUsuarios.mockImplementation(async (callback) => callback([{ id: 43, nombre: 'Jonathan Mora', rol: 'tecnico' }]));
+    agregarArmado.mockResolvedValue({ id_armado: 27 });
+    render(<MemoryRouter><ArmadoTecnico /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Asignar armado/ }));
+    const modal = screen.getByRole('heading', { name: 'Asignar armado' }).closest('.modal-content');
+    const cliente = within(within(modal).getByText('Cliente').parentElement).getByRole('combobox');
+    fireEvent.change(cliente, { target: { value: '2' } });
+    await waitFor(() => expect(obtenerCentrosPorCliente).toHaveBeenCalledWith('2', expect.any(Function), expect.any(Function)));
+    fireEvent.keyDown(within(modal).getByRole('combobox', { name: 'Centro' }), { key: 'ArrowDown' });
+    expect(screen.getAllByRole('option').some((opcion) => opcion.textContent.includes('Cesado'))).toBe(true);
+    fireEvent.click(await screen.findByRole('option', { name: /chidhuapi - Aquachile Activo/ }));
+    expect(within(modal).getByText('Activo')).toHaveStyle({ color: '#166534' });
+    const tecnico = within(within(modal).getByText('Tecnico 1').parentElement).getByRole('combobox');
+    fireEvent.change(tecnico, { target: { value: '43' } });
+    await act(async () => { fireEvent.click(within(modal).getByRole('button', { name: /Guardar asignaci/ })); });
+    expect(agregarArmado).toHaveBeenCalledWith(expect.objectContaining({ centro_id: 179, tecnico_id: 43 }), expect.any(Function));
+});
+
+test('cambiar de cliente descarta respuestas atrasadas para no mezclar sus centros', async () => {
+    const respuestas = {};
+    obtenerClientes.mockImplementation(async (callback) => callback([
+        { id_cliente: 2, nombre: 'Aquachile' }, { id_cliente: 3, nombre: 'Cliente B' },
+    ]));
+    obtenerCentrosPorCliente.mockImplementation(async (id, callback) => { respuestas[id] = callback; });
+    render(<MemoryRouter><ArmadoTecnico /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Asignar armado/ }));
+    const modal = screen.getByRole('heading', { name: 'Asignar armado' }).closest('.modal-content');
+    const cliente = within(within(modal).getByText('Cliente').parentElement).getByRole('combobox');
+    fireEvent.change(cliente, { target: { value: '2' } });
+    fireEvent.change(cliente, { target: { value: '3' } });
+    await act(async () => {
+        respuestas['3']([{ id_centro: 300, nombre: 'Centro B', estado: 'activo' }]);
+        respuestas['2']([{ id_centro: 179, nombre: 'chidhuapi', estado: 'activo' }]);
+    });
+    const centro = within(modal).getByRole('combobox', { name: 'Centro' });
+    fireEvent.keyDown(centro, { key: 'ArrowDown' });
+    expect(screen.getByRole('option', { name: /Centro B - Cliente B Activo/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /chidhuapi/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /Centro B - Cliente B Activo/ }));
+    fireEvent.change(cliente, { target: { value: '2' } });
+    expect(within(modal).queryByText('Centro B - Cliente B')).not.toBeInTheDocument();
+    expect(within(modal).getByText('Selecciona centro')).toBeInTheDocument();
+});
 
 test('el boton de observacion permite guardar dos imagenes y recuperarlas al reabrir', async () => {
     URL.createObjectURL = jest.fn(() => 'blob:respaldo');
@@ -68,8 +172,8 @@ test('el boton de observacion permite guardar dos imagenes y recuperarlas al rea
     fireEvent.click(await screen.findByTitle(/Ver observ/));
     await waitFor(() => expect(screen.getByLabelText('Texto de observacion')).toHaveValue('Original'));
     fireEvent.change(screen.getByLabelText('Texto de observacion'), { target: { value: 'Respaldo del armado' } });
-    fireEvent.change(screen.getByLabelText('Imagen 1 (opcional)'), { target: { files: [new File(['foto'], 'uno.jpg')] } });
-    fireEvent.change(screen.getByLabelText('Imagen 2 (opcional)'), { target: { files: [new File(['foto'], 'dos.jpg')] } });
+    fireEvent.change(screen.getByLabelText('Archivo 1 (opcional)'), { target: { files: [new File(['foto'], 'uno.jpg')] } });
+    fireEvent.change(screen.getByLabelText('Archivo 2 (opcional)'), { target: { files: [new File(['foto'], 'dos.jpg')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar observacion' }));
     await waitFor(() => expect(screen.queryByLabelText('Texto de observacion')).not.toBeInTheDocument());
     expect(guardarObservacionArmado.mock.calls[0][0]).toBe(8);

@@ -27,6 +27,7 @@ import EstadoRegistroEquipoArmado from "../components/EstadoRegistroEquipoArmado
 import CerrarBultoAdmin from "../components/CerrarBultoAdmin";
 import EstadoBultosArmado from "../components/EstadoBultosArmado";
 import ModalObservacionArmado from '../modales/ModalObservacionArmado';
+import SelectorCentroArmado from '../components/SelectorCentroArmado';
 import "./ArmadoTecnico.css";
 
 const estadosOptions = [
@@ -447,7 +448,7 @@ const EQUIPOS_POR_CANTIDAD = new Set([
     "baliza interior",
     "bocina interior",
     "baliza exterior",
-    "Bocina Exterior",
+    "bocina exterior",
     "foco led 150w",
     "foco led 50w"
 ]);
@@ -836,6 +837,7 @@ const ArmadoTecnico = () => {
     const [tecnicos, setTecnicos] = useState([]);
     const [clientes, setClientes] = useState([]);
     const [centros, setCentros] = useState([]);
+    const cargaCentrosRef = useRef(0);
     const [clienteSel, setClienteSel] = useState("");
     const [centroSel, setCentroSel] = useState("");
     const [tecnicoSel, setTecnicoSel] = useState("");
@@ -1122,6 +1124,7 @@ const ArmadoTecnico = () => {
             const key = normalizarNombreEquipo(nombre);
             const found = mapa.get(key);
             return {
+                ...found,
                 nombre,
                 ip: found?.ip || "",
                 observacion: found?.observacion || "",
@@ -1311,9 +1314,9 @@ const ArmadoTecnico = () => {
             await recargarMovimientosRecientes();
             if (armadoActivo?.id_armado && Number(armadoActivo.id_armado) === Number(mov?.armado_id)) {
                 await cargarMovimientos(armadoActivo.id_armado, setMovimientos);
-                const nombreCentro = armadoActivo?.centro?.nombre || armadoActivo?.centro_nombre;
-                if (nombreCentro) {
-                    const detalles = await cargarDetallesCentro(nombreCentro);
+                const centroId = armadoActivo?.centro_id ?? armadoActivo?.centro?.id_centro;
+                if (centroId) {
+                    const detalles = await cargarDetallesCentro({ centro_id: centroId });
                     const equiposNorm = mergeEquiposPredef(detalles?.equipos || []);
                     setEquipos(equiposNorm);
                 }
@@ -1723,13 +1726,14 @@ const ArmadoTecnico = () => {
     }, [puedeGestionarArmados]);
 
     const handleClienteChange = async (idCliente) => {
+        const solicitud = ++cargaCentrosRef.current;
         setClienteSel(idCliente);
         setCentroSel("");
-        if (!idCliente) {
-            setCentros([]);
-            return;
-        }
-        await obtenerCentrosPorCliente(idCliente, setCentros, () => {});
+        setCentros([]);
+        if (!idCliente) return;
+        await obtenerCentrosPorCliente(idCliente, (lista) => {
+            if (solicitud === cargaCentrosRef.current) setCentros(lista);
+        }, () => {});
     };
 
     const fetchArmados = useCallback(async ({ silent = false } = {}) => {
@@ -1771,23 +1775,41 @@ const ArmadoTecnico = () => {
             transports: socketTransports,
             reconnection: true
         });
-        const onArmadoUpdated = (evt = {}) => {
+        let vigente = true;
+        const onArmadoUpdated = async (evt = {}) => {
             fetchArmados({ silent: true });
             recargarMovimientosRecientesRef.current?.();
-            if (planillaOpen && armadoActivo && Number(evt.armado_id) === Number(armadoActivo.id_armado)) {
+            if (planillaOpen && armadoActivo && editingId === null && Number(evt.armado_id) === Number(armadoActivo.id_armado)) {
+                const centroId = armadoActivo.centro_id ?? armadoActivo.centro?.id_centro;
+                if (centroId) {
+                    try {
+                        const detalles = await cargarDetallesCentro({ centro_id: centroId });
+                        if (!vigente) return;
+                        const equiposNorm = mergeEquiposPredef(detalles?.equipos || []);
+                        setEquipos(equiposNorm);
+                        setCajas((prev) => obtenerCajasDetectadas(prev, equiposNorm.map((eq) => eq.caja)));
+                    } catch (err) {
+                        console.error("Error al actualizar equipos de la planilla:", err);
+                    }
+                }
+                if (!vigente) return;
                 cargarMovimientos(armadoActivo.id_armado, setMovimientos);
                 cargarMateriales(armadoActivo.id_armado, (lista) => {
+                    if (!vigente) return;
                     const merged = mergeMateriales(lista);
                     setMateriales(merged);
+                    setMaterialesSnapshot(crearSnapshotMateriales(merged));
+                    setCajas((prev) => obtenerCajasDetectadas(prev, merged.map((mat) => mat.caja)));
                 });
             }
         };
         socket.on("armado_updated", onArmadoUpdated);
         return () => {
+            vigente = false;
             socket.off("armado_updated", onArmadoUpdated);
             socket.disconnect();
         };
-    }, [rol, socketBaseUrl, socketTransports, fetchArmados, planillaOpen, armadoActivo, mergeMateriales]);
+    }, [rol, socketBaseUrl, socketTransports, fetchArmados, planillaOpen, armadoActivo, editingId, mergeMateriales, mergeEquiposPredef, crearSnapshotMateriales]);
 
     const renderEstado = (estado) => {
         const normalizado = (estado || "pendiente").toLowerCase();
@@ -2243,15 +2265,18 @@ const ArmadoTecnico = () => {
         setEquipos([]);
         setLoadingPlanilla(true);
         setEditingId(null);
+        setFiltroVistaEquiposPlanilla("todo");
+        setFiltroVistaMaterialesPlanilla("todo");
+        setCategoriaMaterialPlanilla("Todas");
         setParticipaciones([]);
         setTransferTecSel("");
         setTransferNota("");
         setMateriales(MATERIALES_PREDEF.map((m) => ({ nombre: m, cantidad: "" })));
         setMaterialesSnapshot({});
         try {
-            const nombreCentro = armado?.centro?.nombre || armado?.centro_nombre;
-            if (!nombreCentro) throw new Error("Centro sin nombre");
-            const detalles = await cargarDetallesCentro(nombreCentro);
+            const centroId = armado?.centro_id ?? armado?.centro?.id_centro;
+            if (!centroId) throw new Error("Centro sin ID");
+            const detalles = await cargarDetallesCentro({ centro_id: centroId });
             const equiposNorm = mergeEquiposPredef(detalles?.equipos || []);
             setEquipos(equiposNorm);
             await cargarParticipaciones(armado.id_armado, setParticipaciones);
@@ -2285,9 +2310,9 @@ const ArmadoTecnico = () => {
     const recargarPlanilla = async () => {
         if (!armadoActivo) return;
         try {
-            const nombreCentro = armadoActivo?.centro?.nombre || armadoActivo?.centro_nombre;
-            if (!nombreCentro) return;
-            const detalles = await cargarDetallesCentro(nombreCentro);
+            const centroId = armadoActivo?.centro_id ?? armadoActivo?.centro?.id_centro;
+            if (!centroId) return;
+            const detalles = await cargarDetallesCentro({ centro_id: centroId });
             const equiposNorm = mergeEquiposPredef(detalles?.equipos || []);
             setEquipos(equiposNorm);
             const cajasEquipos = equiposNorm.map((e) => nombreCajaSeguro(e.caja));
@@ -2624,7 +2649,7 @@ const ArmadoTecnico = () => {
 
             const serie = String(equipo?.numero_serie || "").trim();
             if (serie) {
-                const centroActual = armadoActivo?.centro?.id_centro || armadoActivo?.centro_id;
+                const centroActual = armadoActivo?.centro_id ?? armadoActivo?.centro?.id_centro;
                 const excludeId = equipo.id_equipo || existente?.id_equipo;
                 const validacion = await validarSerieEquipo(serie, {
                     ...(excludeId ? { exclude_equipo_id: excludeId } : {}),
@@ -2651,7 +2676,7 @@ const ArmadoTecnico = () => {
             } else {
                 await agregarEquipo({
                     ...equipo,
-                    centro_id: armadoActivo.centro?.id_centro || armadoActivo.centro_id,
+                    centro_id: armadoActivo.centro_id ?? armadoActivo.centro?.id_centro,
                     caja_tecnico_id: userId,
                     armado_id: armadoActivo?.id_armado
                 });
@@ -4275,15 +4300,15 @@ const ArmadoTecnico = () => {
                                     </select>
                                             </div>
                                 <div className="form-group">
-                                    <label>Centro</label>
-                                    <select className="form-control" value={centroSel} onChange={(e) => setCentroSel(e.target.value)} disabled={!clienteSel}>
-                                        <option value="">{clienteSel ? "Selecciona centro" : "Primero elige cliente"}</option>
-                                        {centros.map((cen) => (
-                                            <option key={cen.id_centro || cen.id} value={cen.id_centro || cen.id}>
-                                                {cen.nombre}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <label htmlFor="tecnico-centro-armado">Centro</label>
+                                    <SelectorCentroArmado
+                                        id="tecnico-centro-armado"
+                                        centros={centros}
+                                        clienteNombre={clientes.find((cli) => String(cli.id_cliente ?? cli.id) === String(clienteSel))?.nombre}
+                                        value={centroSel}
+                                        onChange={setCentroSel}
+                                        disabled={!clienteSel}
+                                    />
                                             </div>
                                 <div className="form-group">
                                     <label>Tecnico 1</label>
