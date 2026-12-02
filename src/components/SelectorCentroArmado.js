@@ -82,7 +82,7 @@ export default function SelectorCentroArmado({ id, centros, clienteNombre, value
             }}
         />
         {seleccionado?.estado === 'cese' && <p id={avisoId} className="selector-centro-armado__aviso" role="status">
-            Este centro esta cesado. Verifica que no corresponda a su registro activo antes de asignar el armado.
+            Este centro esta cesado. Verifica que no corresponda a su registro activo antes de continuar.
         </p>}
     </div>;
 }

@@ -2993,15 +2993,15 @@ function Calendario() {
                     </select>
                   </div>
                   <div className="col-md-6">
-                    <label>Centro</label>
-                    <select className="form-control" value={centroId} onChange={(e) => { setCentroId(e.target.value); setArmadoActividadId(''); }}>
-                      <option value="">Seleccione centro</option>
-                      {filteredCentros.map((centro) => (
-                        <option key={centro.id} value={centro.id}>
-                          {centro.nombre} - {centro.cliente}
-                        </option>
-                      ))}
-                    </select>
+                    <label htmlFor="calendario-centro-actividad">Centro</label>
+                    <SelectorCentroArmado
+                      id="calendario-centro-actividad"
+                      centros={filteredCentros}
+                      clienteNombre={clientes.find((cliente) => cliente.id === clienteId)?.nombre}
+                      value={centroId}
+                      onChange={(value) => { setCentroId(value); setArmadoActividadId(''); }}
+                      disabled={guardandoAsignacion}
+                    />
                   </div>
                   <SelectorArmadoInstalacion area={area} centroId={centroId} armados={armadosCalendario}
                     actividadId={editarActividad?.id_actividad} value={armadoActividadId} onChange={setArmadoActividadId} />

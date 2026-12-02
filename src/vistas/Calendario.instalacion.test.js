@@ -53,7 +53,8 @@ const nuevaActividad = async () => {
   const control = (label, role = 'combobox') => within(within(modal).getByText(label).parentElement).getByRole(role);
   fireEvent.change(control('Tipo de actividad'), { target: { value: 'Instalacion' } });
   fireEvent.change(control('Cliente'), { target: { value: '1' } });
-  fireEvent.change(control('Centro'), { target: { value: '1' } });
+  fireEvent.keyDown(control('Centro'), { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /Centro A - Cliente A Activo/ }));
   fireEvent.change(control('Tecnico'), { target: { value: '9' } });
   fireEvent.change(control('Nombre de la actividad', 'textbox'), { target: { value: 'Instalar equipos' } });
   return modal;
@@ -168,7 +169,8 @@ test('calendar sends chosen armado together with installer and planned date', as
   const control = (label, role = 'combobox') => within(within(modal).getByText(label).parentElement).getByRole(role);
   fireEvent.change(control('Tipo de actividad'), { target: { value: 'Instalacion' } });
   fireEvent.change(control('Cliente'), { target: { value: '1' } });
-  fireEvent.change(control('Centro'), { target: { value: '1' } });
+  fireEvent.keyDown(control('Centro'), { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /Centro A - Cliente A Activo/ }));
   const selector = within(modal).getByLabelText('Armado asociado (opcional)');
   await waitFor(() => expect(within(selector).getByRole('option', { name: /Armado #4/ })).toBeInTheDocument());
   fireEvent.change(selector, { target: { value: '4' } });
@@ -179,6 +181,53 @@ test('calendar sends chosen armado together with installer and planned date', as
   expect(agregarActividad).toHaveBeenCalledWith(expect.objectContaining({
     armado_id: 4, centro_id: 1, area: 'Instalacion', tecnico_encargado: 9, fecha_inicio: '2026-10-20',
   }));
+});
+
+test('nueva actividad distingue activo y cese por color y guarda el centro elegido', async () => {
+  cargarCentrosClientes.mockResolvedValue([
+    { id: 140, nombre: 'Chidhuapi', cliente_id: 2, cliente: 'Aquachile', estado: 'cese' },
+    { id: 179, nombre: 'chidhuapi', cliente_id: 2, cliente: 'Aquachile', estado: 'activo' },
+  ]);
+  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Calendario /></MemoryRouter>);
+  await waitFor(() => expect(cargarEncargados).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: /Nueva actividad/ }));
+  const modal = screen.getByText('Crear actividad').closest('.modal-content');
+  const control = (label, role = 'combobox') => within(within(modal).getByText(label).parentElement).getByRole(role);
+  fireEvent.change(control('Cliente'), { target: { value: '2' } });
+  const centro = within(modal).getByRole('combobox', { name: 'Centro' });
+  fireEvent.keyDown(centro, { key: 'ArrowDown' });
+  const activo = screen.getByRole('option', { name: /chidhuapi - Aquachile Activo/ });
+  const cese = screen.getByRole('option', { name: /Chidhuapi - Aquachile Cesado/ });
+  expect(within(activo).getByText('Activo')).toHaveStyle({ color: '#166534' });
+  expect(within(cese).getByText('Cesado')).toHaveStyle({ color: '#9a3412' });
+  fireEvent.click(cese);
+  expect(within(modal).getByRole('status')).toHaveTextContent('antes de continuar');
+  expect(within(modal).getByText('Cesado')).toHaveStyle({ color: '#9a3412' });
+  fireEvent.keyDown(centro, { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('option', { name: /chidhuapi - Aquachile Activo/ }));
+  expect(within(modal).queryByRole('status')).not.toBeInTheDocument();
+  expect(within(modal).getByText('Activo')).toHaveStyle({ color: '#166534' });
+  fireEvent.change(control('Tipo de actividad'), { target: { value: 'Instalacion' } });
+  fireEvent.change(control('Tecnico'), { target: { value: '9' } });
+  fireEvent.change(control('Nombre de la actividad', 'textbox'), { target: { value: 'Instalar Chidhuapi' } });
+  await act(async () => fireEvent.click(within(modal).getByRole('button', { name: /Guardar cambios/ })));
+  expect(agregarActividad).toHaveBeenCalledWith(expect.objectContaining({ centro_id: 179 }));
+});
+
+test('cambiar cliente limpia el centro seleccionado y filtra las opciones de actividad', async () => {
+  cargarCentrosClientes.mockResolvedValue([
+    { id: 1, nombre: 'Centro A', cliente_id: 1, cliente: 'Cliente A', estado: 'activo' },
+    { id: 2, nombre: 'Centro B', cliente_id: 2, cliente: 'Cliente B', estado: 'cese' },
+  ]);
+  const modal = await nuevaActividad();
+  const cliente = within(within(modal).getByText('Cliente').parentElement).getByRole('combobox');
+  fireEvent.change(cliente, { target: { value: '2' } });
+  expect(within(modal).queryByText('Centro A - Cliente A')).not.toBeInTheDocument();
+  expect(within(modal).getByText('Selecciona centro')).toBeInTheDocument();
+  fireEvent.keyDown(within(modal).getByRole('combobox', { name: 'Centro' }), { key: 'ArrowDown' });
+  expect(screen.getAllByRole('option').filter((opcion) => opcion.id.includes('-option-'))).toHaveLength(1);
+  expect(screen.getByRole('option', { name: /Centro B - Cliente B Cesado/ })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /Centro A - Cliente A Activo/ })).not.toBeInTheDocument();
 });
 
 test('edit activity displays the installation end date supplied by its report', async () => {
@@ -192,6 +241,8 @@ test('edit activity displays the installation end date supplied by its report', 
   const fila = await screen.findByTestId('actividad-58');
   fireEvent.click(fila.querySelector('button.btn-warning'));
   const modal = screen.getByText('Editar actividad').closest('.modal-content');
+  expect(within(modal).getByText('Centro A - Cliente A')).toBeInTheDocument();
+  expect(within(modal).getByText('Activo')).toHaveStyle({ color: '#166534' });
   expect(within(modal).getByText(/Fecha t.rmino/).parentElement.querySelector('input')).toHaveValue('2026-09-13');
   expect(within(modal).getByText('Fecha inicio').parentElement.querySelector('input')).toHaveValue('2026-09-10');
 });
