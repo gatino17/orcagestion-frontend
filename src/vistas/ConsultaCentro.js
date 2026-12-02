@@ -14,6 +14,7 @@ import { resolverDocumentoInstalacion } from '../utils/documentosInstalacion';
 import { resolverDocumentoCentro } from '../utils/documentosCentro';
 import RespaldoLevantamientoArmado from '../components/RespaldoLevantamientoArmado';
 import VisorDocumentoCentro from '../components/VisorDocumentoCentro';
+import useRespaldosArmadoCentro from '../hooks/useRespaldosArmadoCentro';
 
 const compararFecha = (campo) => (a, b) => {
   const fechaA = Date.parse(a?.[campo]);
@@ -38,6 +39,7 @@ const ConsultaCentro = () => {
   const [inventario, setInventario] = useState([]);
   const [rolUsuario, setRolUsuario] = useState('');
   const documentosInstalacion = useDocumentosInstalacionCentro(selectedCentro);
+  const respaldosArmado = useRespaldosArmadoCentro(selectedCentro);
   useEffect(() => { setDocumentoVisor(null); }, [selectedCliente, selectedCentro]);
 
   // Cargar rol del usuario desde el token
@@ -148,8 +150,14 @@ const ConsultaCentro = () => {
   };
 
   const soportesOrdenados = (historial?.historial?.soportes || []).slice().sort(compararFecha('fecha_soporte'));
+  const levantamientosHistoricos = historial?.historial?.levantamientos || [];
+  // La respuesta fresca reemplaza los respaldos historicos para no duplicar ni revivir archivos eliminados.
+  const levantamientos = respaldosArmado.confirmado
+    ? [...levantamientosHistoricos.filter((item) => item.origen !== 'armado'), ...respaldosArmado.documentos]
+    : levantamientosHistoricos;
+  const cantidadRespaldosArmado = levantamientos.filter((item) => item.origen === 'armado').length;
   const historialData = {
-    levantamientos: historial?.historial?.levantamientos || [],
+    levantamientos,
     instalaciones: historial?.historial?.instalaciones || [],
     mantenciones: historial?.historial?.intervenciones_mantencion || [
       ...(historial?.historial?.mantenciones || []),
@@ -514,7 +522,21 @@ const ConsultaCentro = () => {
                       <i className={section.icon} />
                     </span>
                     <h5>{section.title}</h5>
+                    {section.key === 'levantamientos' && <button type="button" className="btn btn-sm btn-outline-info ml-auto"
+                      disabled={respaldosArmado.estado === 'cargando'} onClick={respaldosArmado.recargar}>
+                      <i className="fas fa-sync-alt mr-1" aria-hidden="true" />Actualizar respaldos
+                    </button>}
                   </div>
+                  {section.key === 'levantamientos' && <>
+                    {respaldosArmado.estado === 'cargando' && <p role="status" className="small text-muted">Cargando respaldos de Armado...</p>}
+                    {respaldosArmado.estado === 'error' && <p role="alert" className="text-danger small">
+                      No se pudieron cargar los respaldos de Armado. <button type="button" className="btn btn-sm btn-outline-danger"
+                        onClick={respaldosArmado.recargar}>Reintentar respaldos</button>
+                    </p>}
+                    {cantidadRespaldosArmado > 0 && <p className="small text-muted">
+                      Respaldos desde Armado: <strong>{cantidadRespaldosArmado}</strong>
+                    </p>}
+                  </>}
                   {section.key === 'instalaciones' && section.items.length > 0 && <h6 className="consulta-instalaciones-manuales">Instalaciones manuales</h6>}
                   {section.items.length > 0 ? (
                     section.items.map((item) => (
@@ -537,7 +559,8 @@ const ConsultaCentro = () => {
                       </div>
                     ))
                   ) : (
-                    section.key !== 'instalaciones' && <p className="timeline-empty">Sin registros</p>
+                    section.key !== 'instalaciones' && !(section.key === 'levantamientos' && ['cargando', 'error'].includes(respaldosArmado.estado))
+                      && <p className="timeline-empty">Sin registros</p>
                   )}
                   {section.key === 'instalaciones' && <DocumentosInstalacionCentro documentos={documentosInstalacion} />}
                 </div>

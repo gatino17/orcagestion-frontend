@@ -2,13 +2,13 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import ConsultaCentro from './ConsultaCentro';
 import { obtenerClientes, obtenerCentrosPorCliente, obtenerHistorialCentro } from '../controllers/consultaCentroControllers';
-import { obtenerActasEntrega, obtenerPermisosTrabajo } from '../api';
+import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerLevantamientosActas } from '../api';
 
 jest.mock('../controllers/consultaCentroControllers', () => ({
   obtenerClientes: jest.fn(), obtenerCentrosPorCliente: jest.fn(),
   obtenerHistorialCentro: jest.fn(), obtenerHistorialCentroPDF: jest.fn(),
 }));
-jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn() }));
+jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn(), obtenerLevantamientosActas: jest.fn() }));
 
 const remoto = {
   id_soporte: 1, tipo: 'remoto', fecha_soporte: '2026-11-23',
@@ -32,6 +32,7 @@ beforeEach(() => {
   obtenerCentrosPorCliente.mockImplementation((id, ok) => ok([{ id_centro: 21, nombre: 'Isla Colorada' }]));
   obtenerActasEntrega.mockResolvedValue([]);
   obtenerPermisosTrabajo.mockResolvedValue([]);
+  obtenerLevantamientosActas.mockResolvedValue([]);
 });
 
 async function mostrarHistorial(soportes = [], mantenciones = []) {

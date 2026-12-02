@@ -1,14 +1,14 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ConsultaCentro from './ConsultaCentro';
 import { obtenerClientes, obtenerCentrosPorCliente, obtenerHistorialCentro } from '../controllers/consultaCentroControllers';
-import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerDocumentoCentro, obtenerRespaldoLevantamientoArmado } from '../api';
+import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerDocumentoCentro, obtenerRespaldoLevantamientoArmado, obtenerLevantamientosActas } from '../api';
 
 jest.mock('../controllers/consultaCentroControllers', () => ({
   obtenerClientes: jest.fn(), obtenerCentrosPorCliente: jest.fn(), obtenerHistorialCentro: jest.fn(), obtenerHistorialCentroPDF: jest.fn(),
 }));
 jest.mock('../api', () => ({ API_BASE_URL: 'https://orca.example:24306/api', obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn(),
-  obtenerDocumentoCentro: jest.fn(), obtenerRespaldoLevantamientoArmado: jest.fn() }));
+  obtenerDocumentoCentro: jest.fn(), obtenerRespaldoLevantamientoArmado: jest.fn(), obtenerLevantamientosActas: jest.fn() }));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -17,6 +17,7 @@ beforeEach(() => {
   obtenerCentrosPorCliente.mockImplementation((id, ok) => ok([{ id_centro: 21, nombre: 'Centro prueba' }]));
   obtenerActasEntrega.mockResolvedValue([]);
   obtenerPermisosTrabajo.mockResolvedValue([]);
+  obtenerLevantamientosActas.mockResolvedValue([]);
   obtenerDocumentoCentro.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
   obtenerRespaldoLevantamientoArmado.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
   URL.createObjectURL = jest.fn(() => 'blob:documento');
@@ -62,8 +63,10 @@ test('el boton de inventario tampoco abre localhost', async () => {
 });
 
 test('el historial muestra los respaldos de armado como documentos de levantamiento', async () => {
-  await abrir({ levantamientos: [{ origen: 'armado', historial_key: 'armado-respaldo-21', id_armado: 8,
-    id_respaldo_armado: 21, nombre: 'Plano del sistema', fecha_levantamiento: '2026-11-27', tipo_documento: 'pdf' }] });
+  const respaldo = { origen: 'armado', centro_id: 21, historial_key: 'armado-respaldo-21', id_armado: 8,
+    id_respaldo_armado: 21, nombre: 'Plano del sistema', fecha_levantamiento: '2026-11-27', tipo_documento: 'pdf' };
+  obtenerLevantamientosActas.mockResolvedValue([respaldo]);
+  await abrir({ levantamientos: [respaldo] });
   expect(screen.getByText('Plano del sistema')).toBeInTheDocument();
   expect(screen.getByText('Respaldo de armado #8')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Ver documento' }));
@@ -87,4 +90,90 @@ test('cierra el visor al cambiar de centro', async () => {
   fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '' } });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:documento');
+});
+
+const respaldo = (id, nombre, extras = {}) => ({
+  origen: 'armado', centro_id: 21, id_respaldo_armado: id, id_armado: 8,
+  historial_key: `armado-respaldo-${id}`, nombre, fecha_levantamiento: '2026-11-27',
+  tipo_documento: 'pdf', ...extras,
+});
+
+test('consulta la misma fuente que Registros Documentos y muestra los dos respaldos aunque no vengan en el historial', async () => {
+  const plano = respaldo(31, 'Plano de Chidhuapi', { tipo_documento: 'imagen' });
+  const sistema = respaldo(32, 'Sistema de Chidhuapi');
+  obtenerLevantamientosActas.mockResolvedValue([plano, sistema, plano,
+    respaldo(33, 'Archivo de otro centro', { centro_id: 24 }),
+    { id_levantamiento: 26, centro_id: 21, documento_asociado: 'manual.pdf' }]);
+  obtenerRespaldoLevantamientoArmado.mockImplementation((id) => Promise.resolve(new Blob(['contenido'], {
+    type: id === 31 ? 'image/png' : 'application/pdf',
+  })));
+  await abrir({ levantamientos: [{ id_levantamiento: 26, documento: '/api/filtro/documento/Levantamientos/26' }] });
+  expect(obtenerLevantamientosActas).toHaveBeenCalledWith('21');
+  expect(await screen.findByText('Plano de Chidhuapi')).toBeInTheDocument();
+  expect(screen.getAllByText('Sistema de Chidhuapi')).toHaveLength(1);
+  expect(screen.getAllByText('Plano de Chidhuapi')).toHaveLength(1);
+  expect(screen.getByText(/Respaldos desde Armado:/)).toHaveTextContent('Respaldos desde Armado: 2');
+  expect(screen.queryByText('Archivo de otro centro')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Ver documento' })).toBeInTheDocument();
+
+  fireEvent.click(within(screen.getByText('Plano de Chidhuapi').closest('article')).getByRole('button', { name: 'Ver documento' }));
+  expect(await screen.findByRole('img', { name: 'Plano de Chidhuapi' })).toHaveAttribute('src', 'blob:documento');
+  expect(obtenerRespaldoLevantamientoArmado).toHaveBeenLastCalledWith(31);
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista previa' }));
+  fireEvent.click(within(screen.getByText('Sistema de Chidhuapi').closest('article')).getByRole('button', { name: 'Ver documento' }));
+  expect(await screen.findByTitle('Vista previa de Sistema de Chidhuapi')).toHaveAttribute('src', 'blob:documento');
+  expect(obtenerRespaldoLevantamientoArmado).toHaveBeenLastCalledWith(32);
+  expect(obtenerDocumentoCentro).not.toHaveBeenCalled();
+});
+
+test('una respuesta actual elimina respaldos obsoletos del historial y actualizar refleja los cambios', async () => {
+  obtenerLevantamientosActas.mockResolvedValue([respaldo(31, 'Plano vigente')]);
+  await abrir({ levantamientos: [respaldo(30, 'Plano anterior'), respaldo(31, 'Plano sin actualizar')] });
+  await screen.findByText('Plano vigente');
+  expect(screen.queryByText('Plano anterior')).not.toBeInTheDocument();
+  expect(screen.queryByText('Plano sin actualizar')).not.toBeInTheDocument();
+  obtenerLevantamientosActas.mockResolvedValue([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Actualizar respaldos' }));
+  await waitFor(() => expect(screen.queryByText('Plano vigente')).not.toBeInTheDocument());
+  expect(screen.queryByText('Plano anterior')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Respaldos desde Armado:/)).not.toBeInTheDocument();
+});
+
+test('un error de carga es visible, conserva el historial disponible y permite reintentar', async () => {
+  obtenerLevantamientosActas.mockRejectedValueOnce(new Error('Sin conexion'));
+  await abrir({ levantamientos: [respaldo(31, 'Respaldo del historial')] });
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar los respaldos de Armado.');
+  expect(screen.getByText('Respaldo del historial')).toBeInTheDocument();
+  obtenerLevantamientosActas.mockResolvedValue([respaldo(31, 'Respaldo actualizado')]);
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar respaldos' }));
+  await screen.findByText('Respaldo actualizado');
+  expect(screen.queryByText('Respaldo del historial')).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('una respuesta invalida no se interpreta como una lista vacia de respaldos', async () => {
+  obtenerLevantamientosActas.mockResolvedValue({ error: 'No autorizado' });
+  await abrir();
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar los respaldos de Armado.');
+});
+
+test('no pide respaldos antes de seleccionar centro ni muestra respuestas tardias de otro centro', async () => {
+  let resolverAnterior;
+  obtenerLevantamientosActas.mockImplementation((centroId) => centroId === '21'
+    ? new Promise((resolve) => { resolverAnterior = resolve; })
+    : Promise.resolve([respaldo(34, 'Plano de segundo centro', { centro_id: 24 })]));
+  obtenerCentrosPorCliente.mockImplementation((id, ok) => ok([
+    { id_centro: 21, nombre: 'Chidhuapi' }, { id_centro: 24, nombre: 'Segundo centro' },
+  ]));
+  obtenerHistorialCentro.mockImplementation((id, ok) => ok({ centro: { id_centro: Number(id), nombre: 'Centro' }, historial: {}, inventario: [] }));
+  render(<ConsultaCentro />);
+  expect(obtenerLevantamientosActas).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Seleccionar cliente'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '21' } });
+  await screen.findByText('Cargando respaldos de Armado...');
+  fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '24' } });
+  await screen.findByText('Plano de segundo centro');
+  await act(async () => resolverAnterior([respaldo(31, 'Plano de Chidhuapi')]));
+  expect(screen.queryByText('Plano de Chidhuapi')).not.toBeInTheDocument();
+  expect(screen.getByText('Plano de segundo centro')).toBeInTheDocument();
 });

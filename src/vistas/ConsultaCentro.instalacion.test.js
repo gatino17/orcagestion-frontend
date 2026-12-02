@@ -2,12 +2,12 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ConsultaCentro from './ConsultaCentro';
 import { obtenerClientes, obtenerCentrosPorCliente, obtenerHistorialCentro } from '../controllers/consultaCentroControllers';
-import { obtenerActasEntrega, obtenerPermisosTrabajo } from '../api';
+import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerLevantamientosActas } from '../api';
 
 jest.mock('../controllers/consultaCentroControllers', () => ({
   obtenerClientes: jest.fn(), obtenerCentrosPorCliente: jest.fn(), obtenerHistorialCentro: jest.fn(), obtenerHistorialCentroPDF: jest.fn(),
 }));
-jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn() }));
+jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn(), obtenerLevantamientosActas: jest.fn() }));
 
 const acta = { id_acta_entrega: 22, centro_id: 21, fecha_registro: '2026-09-13', tipo_instalacion: 'instalacion',
   tecnico_1: 'Gustavo Mella', tecnico_2: 'Renato Vega', recepciona_nombre: 'Receptor centro', armado_id: 21 };
@@ -26,6 +26,7 @@ beforeEach(() => {
   obtenerHistorialCentro.mockImplementation((id, ok) => ok(historial(id)));
   obtenerActasEntrega.mockResolvedValue([acta]);
   obtenerPermisosTrabajo.mockResolvedValue([permiso]);
+  obtenerLevantamientosActas.mockResolvedValue([]);
 });
 
 const seleccionarCentro = (centro = '21') => {
