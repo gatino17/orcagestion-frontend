@@ -25,6 +25,8 @@ import { cargarDetallesCentro } from "../controllers/centrosControllers";
 import { agregarEquipo, modificarEquipo, borrarEquipo } from "../controllers/equiposControllers";
 import EstadoRegistroEquipoArmado from "../components/EstadoRegistroEquipoArmado";
 import CerrarBultoAdmin from "../components/CerrarBultoAdmin";
+import ModalDetalleBultosArmado from '../components/ModalDetalleBultosArmado';
+import { resumirBultosArmado } from '../utils/resumenBultosArmado';
 import EstadoBultosArmado from "../components/EstadoBultosArmado";
 import ModalObservacionArmado from '../modales/ModalObservacionArmado';
 import SelectorCentroArmado from '../components/SelectorCentroArmado';
@@ -97,11 +99,6 @@ const siguienteNombreCaja = (lista = []) => {
 };
 
 const contarCajasReales = (lista = []) => obtenerCajasDetectadas(lista).filter((nombre) => nombre !== DEFAULT_PENDING_BOX).length;
-
-const esCajaVirtualOEspecial = (value) => {
-    const limpio = String(value ?? "").trim().toLowerCase();
-    return !limpio || limpio === DEFAULT_PENDING_BOX.toLowerCase() || limpio === "n/a" || limpio === "pendiente";
-};
 
 const escapeHtml = (value) =>
     String(value ?? "")
@@ -1357,100 +1354,8 @@ const ArmadoTecnico = () => {
         [armados, movArmadoFiltro]
     );
 
-    const cajasEstadoHistorial = useMemo(() => {
-        const raw = armadoHistorialSeleccionado?.cajas_estado;
-        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-        const estadoMap = {};
-        Object.entries(raw).forEach(([nombre, estado]) => {
-            const cajaNombre = String(nombre || "").trim();
-            if (!cajaNombre) return;
-            estadoMap[cajaNombre] = String(estado || "").trim().toLowerCase() === "cerrada" ? "cerrada" : "abierta";
-        });
-        return estadoMap;
-    }, [armadoHistorialSeleccionado]);
-
-    const construirResumenCajas = useCallback((listaMovimientos = []) => {
-        const porCaja = new Map();
-        const cajasActivasDesdeEstado = Object.keys(cajasEstadoHistorial);
-        const limitarACajasActivas = cajasActivasDesdeEstado.length > 0;
-        const cajasActivasKeys = new Set(
-            cajasActivasDesdeEstado.map((nombreCaja) => nombreCajaSeguro(nombreCaja).trim().toLowerCase())
-        );
-        const asegurarCaja = (nombreCaja) => {
-            const limpio = nombreCajaSeguro(nombreCaja);
-            if (esCajaVirtualOEspecial(limpio)) return null;
-            if (limitarACajasActivas && !cajasActivasKeys.has(limpio.trim().toLowerCase())) return null;
-            if (!porCaja.has(limpio)) {
-                porCaja.set(limpio, {
-                    nombre: limpio,
-                    estado: cajasEstadoHistorial[limpio] || "abierta",
-                    equipos: 0,
-                    materiales: 0,
-                    ultimaFecha: null,
-                    items: []
-                });
-            }
-            return porCaja.get(limpio);
-        };
-
-        cajasActivasDesdeEstado.forEach((nombreCaja) => asegurarCaja(nombreCaja));
-
-        const ultimosItems = new Map();
-        [...(Array.isArray(listaMovimientos) ? listaMovimientos : [])]
-            .sort((a, b) => {
-                const fechaA = new Date(a?.fecha || 0).getTime();
-                const fechaB = new Date(b?.fecha || 0).getTime();
-                if (fechaB !== fechaA) return fechaB - fechaA;
-                return Number(b?.id_movimiento || 0) - Number(a?.id_movimiento || 0);
-            })
-            .forEach((mov) => {
-                const tipo = String(mov?.tipo || "").trim().toLowerCase();
-                const nombreCaja = nombreCajaSeguro(mov?.caja);
-                if (esCajaVirtualOEspecial(nombreCaja)) return;
-                const itemBase = tipo === "material"
-                    ? String(mov?.nombre_item || "").trim().toLowerCase()
-                    : String(mov?.item_id || mov?.numero_serie || mov?.nombre_item || "").trim().toLowerCase();
-                const itemKey = `${tipo}:${itemBase}`;
-                if (!itemBase || ultimosItems.has(itemKey)) return;
-                ultimosItems.set(itemKey, { ...mov, tipo, caja: nombreCaja });
-            });
-
-        ultimosItems.forEach((mov) => {
-            const caja = asegurarCaja(mov.caja);
-            if (!caja) return;
-            const fechaMov = mov?.fecha || null;
-            if (fechaMov && (!caja.ultimaFecha || new Date(fechaMov).getTime() > new Date(caja.ultimaFecha).getTime())) {
-                caja.ultimaFecha = fechaMov;
-            }
-
-            if (mov.tipo === "material") {
-                const cantidad = Number(mov?.cantidad || 0);
-                if (cantidad <= 0) return;
-                caja.materiales += 1;
-                caja.items.push({
-                    key: `material-${mov?.id_movimiento || mov?.nombre_item || caja.items.length}`,
-                    tipo: "material",
-                    nombre: mov?.nombre_item || "Material",
-                    detalle: `Cantidad: ${cantidad}`
-                });
-                return;
-            }
-
-            const esPendiente = String(mov?.caja || "").trim().toLowerCase() === DEFAULT_PENDING_BOX.toLowerCase();
-            const numeroSerie = String(mov?.numero_serie || "").trim();
-            if (esPendiente && !numeroSerie) return;
-
-            caja.equipos += 1;
-            caja.items.push({
-                key: `equipo-${mov?.id_movimiento || mov?.item_id || caja.items.length}`,
-                tipo: "equipo",
-                nombre: mov?.nombre_item || "Equipo",
-                detalle: numeroSerie ? `N Serie: ${numeroSerie}` : "Sin N Serie"
-            });
-        });
-
-        return Array.from(porCaja.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, undefined, { numeric: true, sensitivity: "base" }));
-    }, [cajasEstadoHistorial]);
+    const construirResumenCajas = useCallback((lista = []) =>
+        resumirBultosArmado(lista, armadoHistorialSeleccionado?.cajas_estado), [armadoHistorialSeleccionado]);
 
     const cajasResumenOrdenado = useMemo(() => {
         const lista = Array.isArray(cajasResumenData) ? [...cajasResumenData] : [];
@@ -1459,21 +1364,12 @@ const ArmadoTecnico = () => {
         );
     }, [cajasResumenData]);
 
-    const cajasResumenMeta = useMemo(() => {
-        const cerradas = cajasResumenOrdenado.filter((caja) => String(caja?.estado || "").trim().toLowerCase() === "cerrada").length;
-        const abiertas = cajasResumenOrdenado.length - cerradas;
-        return {
-            totalReal: cajasResumenOrdenado.length,
-            abiertas,
-            cerradas
-        };
-    }, [cajasResumenOrdenado]);
-
     const handleVerResumenCajas = useCallback(async () => {
         if (!movArmadoFiltro) return;
         setCajasResumenOpen(true);
         setCajasResumenLoading(true);
         setCajasResumenError("");
+        setCajasResumenData([]);
         try {
             const data = await obtenerMovimientosArmado(movArmadoFiltro);
             setCajasResumenData(construirResumenCajas(Array.isArray(data) ? data : []));
@@ -4132,150 +4028,27 @@ const ArmadoTecnico = () => {
             )}
 
             {cajasResumenOpen && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                    <div className="modal-dialog modal-lg" role="document">
-                        <div className="modal-content">
-                            <div className="modal-header">
-                                <h5 className="modal-title">
-                                    <i className="fas fa-boxes mr-2" />
-                                    Detalle de bultos
-                                    {armadoHistorialSeleccionado?.centro?.nombre || armadoHistorialSeleccionado?.centro_nombre
-                                        ? ` - ${armadoHistorialSeleccionado?.centro?.nombre || armadoHistorialSeleccionado?.centro_nombre}`
-                                        : ""}
-                                </h5>
-                                <button type="button" className="close" onClick={() => setCajasResumenOpen(false)}>
-                                    <span>&times;</span>
-                                </button>
-                            </div>
-                            <div className="modal-body">
-                                <div
-                                    className="mb-3 p-2 px-3 rounded"
-                                    style={{
-                                        background: "linear-gradient(90deg, rgba(14,165,233,0.12) 0%, rgba(37,99,235,0.08) 100%)",
-                                        border: "1px solid rgba(14,165,233,0.22)"
-                                    }}
-                                >
-                                    <div className="d-flex flex-wrap align-items-center" style={{ gap: 10 }}>
-                                        <span className="badge badge-pill" style={{ background: "#0284c7", color: "#fff" }}>
-                                            Cliente
-                                        </span>
-                                        <strong style={{ color: "#0f172a" }}>
-                                            {armadoHistorialSeleccionado?.centro?.cliente || armadoHistorialSeleccionado?.cliente || armadoHistorialSeleccionado?.cliente_nombre || "-"}
-                                        </strong>
-                                        <span className="badge badge-pill" style={{ background: "#1d4ed8", color: "#fff" }}>
-                                            Total real
-                                        </span>
-                                        <strong style={{ color: "#1e3a8a" }}>{cajasResumenMeta.totalReal}</strong>
-                                        <span className="badge badge-pill" style={{ background: "#dbeafe", color: "#1d4ed8" }}>
-                                            Abiertas
-                                        </span>
-                                        <strong style={{ color: "#1d4ed8" }}>{cajasResumenMeta.abiertas}</strong>
-                                        <span className="badge badge-pill" style={{ background: "#ffedd5", color: "#9a3412" }}>
-                                            Cerradas
-                                        </span>
-                                        <strong style={{ color: "#9a3412" }}>{cajasResumenMeta.cerradas}</strong>
-                                    </div>
-                                </div>
-
-                                {cajasResumenLoading ? (
-                                    <div className="text-muted">Cargando bultos...</div>
-                                ) : cajasResumenError ? (
-                                    <div className="alert alert-warning mb-0">{cajasResumenError}</div>
-                                ) : !cajasResumenOrdenado.length ? (
-                                    <div className="text-muted">No hay bultos reales registrados para este armado.</div>
-                                ) : (
-                                    <div className="row">
-                                        {cajasResumenOrdenado.map((caja) => {
-                                            const cerrada = caja.estado === "cerrada";
-                                            return (
-                                                <div key={caja.nombre} className="col-md-6 mb-3">
-                                                    <div
-                                                        className="h-100 p-3 rounded border"
-                                                        style={{
-                                                            background: cerrada
-                                                                ? "linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%)"
-                                                                : "linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)",
-                                                            borderColor: cerrada ? "#fdba74" : "#93c5fd",
-                                                            boxShadow: "0 14px 30px rgba(15, 23, 42, 0.08)"
-                                                        }}
-                                                    >
-                                                        <div className="d-flex justify-content-between align-items-start mb-2" style={{ gap: 10 }}>
-                                                            <div>
-                                                                <div style={{ fontWeight: 800, color: "#0f172a", fontSize: "1rem" }}>{etiquetaBulto(caja.nombre)}</div>
-                                                                <small className="text-muted">
-                                                                    {caja.equipos} equipos / {caja.materiales} materiales
-                                                                </small>
-                                                            </div>
-                                                            <span
-                                                                className="badge badge-pill"
-                                                                style={{
-                                                                    background: cerrada ? "#fed7aa" : "#bfdbfe",
-                                                                    color: cerrada ? "#9a3412" : "#1d4ed8",
-                                                                    fontWeight: 700
-                                                                }}
-                                                            >
-                                                                {cerrada ? "Cerrada" : "Abierta"}
-                                                            </span>
-                                                        </div>
-
-                                                        <CerrarBultoAdmin esAdmin={esAdmin} armadoId={armadoHistorialSeleccionado?.id_armado}
-                                                            caja={caja} etiqueta={etiquetaBulto(caja.nombre)} onCerrado={(resultado) => {
-                                                                const cambio = { cajas_estado: resultado.cajas_estado,
-                                                                    ...(resultado.total_cajas !== undefined ? { total_cajas: resultado.total_cajas } : {}) };
-                                                                setArmados((actuales) => actuales.map((item) => Number(item.id_armado) === Number(resultado.id_armado)
-                                                                    ? { ...item, ...cambio } : item));
-                                                                setArmadoActivo((actual) => actual && Number(actual.id_armado) === Number(resultado.id_armado)
-                                                                    ? { ...actual, ...cambio } : actual);
-                                                                setCajasResumenData((actuales) => actuales
-                                                                    .filter((item) => !resultado.eliminada || Object.prototype.hasOwnProperty.call(resultado.cajas_estado, item.nombre))
-                                                                    .map((item) => ({ ...item, estado: resultado.cajas_estado[item.nombre] || item.estado })));
-                                                            }} />
-                                                        <div className="small text-muted mb-2">
-                                                            Ultimo movimiento: {caja.ultimaFecha ? formatearFechaHora(caja.ultimaFecha) : "Sin movimientos"}
-                                                        </div>
-
-                                                        <div className="border rounded bg-white px-2 py-2" style={{ maxHeight: 220, overflowY: "auto" }}>
-                                                            {caja.items.length ? (
-                                                                caja.items.map((item) => (
-                                                                    <div
-                                                                        key={item.key}
-                                                                        className="d-flex justify-content-between align-items-start py-2"
-                                                                        style={{ borderBottom: "1px solid rgba(148, 163, 184, 0.18)", gap: 10 }}
-                                                                    >
-                                                                        <div>
-                                                                            <div style={{ fontWeight: 700, color: "#1e293b" }}>
-                                                                                <i className={`fas ${item.tipo === "material" ? "fa-tools" : "fa-desktop"} mr-2`} />
-                                                                                {item.nombre}
-                                                                            </div>
-                                                                            <small className="text-muted">{item.detalle}</small>
-                                                                        </div>
-                                                                        <span
-                                                                            className="badge badge-light"
-                                                                            style={{ color: item.tipo === "material" ? "#1d4ed8" : "#0f766e", border: "1px solid rgba(148, 163, 184, 0.25)" }}
-                                                                        >
-                                                                            {item.tipo === "material" ? "Material" : "Equipo"}
-                                                                        </span>
-                                                                    </div>
-                                                                ))
-                                                            ) : (
-                                                                <div className="text-muted">Sin contenido actual en este bulto.</div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                            <div className="modal-footer">
-                                <button type="button" className="btn btn-secondary" onClick={() => setCajasResumenOpen(false)}>
-                                    Cerrar
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <ModalDetalleBultosArmado
+                    armado={armadoHistorialSeleccionado}
+                    cajas={cajasResumenOrdenado}
+                    cargando={cajasResumenLoading}
+                    error={cajasResumenError}
+                    onClose={() => setCajasResumenOpen(false)}
+                    renderAcciones={esAdmin ? (caja) => (
+                        <CerrarBultoAdmin esAdmin={esAdmin} armadoId={armadoHistorialSeleccionado?.id_armado}
+                            caja={caja} etiqueta={etiquetaBulto(caja.nombre)} onCerrado={(resultado) => {
+                                const cambio = { cajas_estado: resultado.cajas_estado,
+                                    ...(resultado.total_cajas !== undefined ? { total_cajas: resultado.total_cajas } : {}) };
+                                setArmados((actuales) => actuales.map((item) => Number(item.id_armado) === Number(resultado.id_armado)
+                                    ? { ...item, ...cambio } : item));
+                                setArmadoActivo((actual) => actual && Number(actual.id_armado) === Number(resultado.id_armado)
+                                    ? { ...actual, ...cambio } : actual);
+                                setCajasResumenData((actuales) => actuales
+                                    .filter((item) => !resultado.eliminada || Object.prototype.hasOwnProperty.call(resultado.cajas_estado, item.nombre))
+                                    .map((item) => ({ ...item, estado: resultado.cajas_estado[item.nombre] || item.estado })));
+                            }} />
+                    ) : undefined}
+                />
             )}
             {showModal && (
                 <div className="modal show d-block" tabIndex="-1" role="dialog">

@@ -1,0 +1,110 @@
+import React from 'react';
+import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import BodegaRetiros from './BodegaRetiros';
+import * as api from '../api';
+
+jest.mock('../api', () => Object.fromEntries([
+    'fetchClientes', 'fetchCentrosPorCliente', 'obtenerRetirosTerreno', 'recepcionarRetiroEnBodega',
+    'actualizarLogisticaBodegaRetiro', 'obtenerDetallesCentro', 'crearOrdenRevisionEquipos', 'obtenerOrdenesRevisionEquipos',
+    'obtenerInventarioBodegaEquipos', 'crearInventarioBodegaEquipos', 'actualizarInventarioBodegaEquipo',
+    'eliminarInventarioBodegaEquipo', 'obtenerUsuarios', 'asignarInventarioBodegaATecnico',
+    'devolverInventarioBodegaDesdeTecnico', 'obtenerArmados', 'obtenerActasEntrega', 'obtenerPermisosTrabajo',
+    'obtenerMantencionesTerreno', 'actualizarActaEntrega', 'actualizarEstadoCambioEquipoMantencion',
+    'obtenerMaterialesArmado', 'obtenerEquipos', 'obtenerMovimientosArmado', 'obtenerHistorialEquiposArmado',
+    'obtenerGuiasSalidaArmado', 'crearGuiaSalidaArmado', 'actualizarGuiaSalidaArmadoPorId',
+    'marcarRecepcionCentroGuiaArmado', 'marcarRecepcionCentroGuiaArmadoPorId', 'eliminarGuiaSalidaArmado',
+    'eliminarGuiaSalidaArmadoPorId', 'eliminarRetiroTerreno',
+].map((name) => [name, jest.fn(async () => [])])));
+jest.setTimeout(60000);
+configure({ asyncUtilTimeout: 10000 });
+
+const armado = { id_armado: 27, centro_id: 179, centro: { id_centro: 179, nombre: 'Chidhuapi', cliente: 'Aquachile' },
+    estado: 'finalizado', total_cajas: 2, cajas_estado: { 'Caja 1': 'cerrada', 'Caja 2': 'abierta' } };
+const movimientos = [
+    { id_movimiento: 1, tipo: 'equipo', item_id: 10, caja: 'Caja 1', nombre_item: 'PC', numero_serie: 'SERIE-PC' },
+    { id_movimiento: 2, tipo: 'material', item_id: 20, caja: 'Caja 2', nombre_item: 'Cable UTP', cantidad: 30 },
+];
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Bodega', rol: 'bodega' }))}.test`);
+    api.obtenerArmados.mockResolvedValue([armado]);
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([]);
+    api.obtenerMovimientosArmado.mockResolvedValue(movimientos);
+});
+
+const irADespachos = async () => {
+    render(<BodegaRetiros />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Ir a despachos', exact: true }))[0]);
+    return screen.getByRole('button', { name: 'Ver bultos de Chidhuapi' });
+};
+
+test.each(['admin', 'bodega'])('el rol %s consulta los bultos junto a Generar guia sin modificar nada', async (rol) => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Usuario', rol }))}.test`);
+    const boton = await irADespachos();
+    expect(within(boton.closest('td')).getByRole('button', { name: /Generar gu.a/ })).toBeInTheDocument();
+    fireEvent.click(boton);
+    const modal = within(await screen.findByRole('dialog', { name: 'Detalle de bultos - Chidhuapi' }));
+    await modal.findByText('SERIE-PC', { exact: false });
+    expect(api.obtenerMovimientosArmado).toHaveBeenCalledWith(27);
+    expect(modal.getByText('Cantidad: 30')).toBeInTheDocument();
+    expect(modal.getByText('Cerrada', { exact: true })).toBeInTheDocument();
+    expect(modal.getByText('Abierta', { exact: true })).toBeInTheDocument();
+    expect(modal.getByText('Solo consulta')).toBeInTheDocument();
+    expect(modal.getAllByRole('button')).toHaveLength(2);
+    expect(api.crearGuiaSalidaArmado).not.toHaveBeenCalled();
+    expect(api.eliminarGuiaSalidaArmadoPorId).not.toHaveBeenCalled();
+});
+
+test('vuelve a consultar el servidor al reabrir para no conservar cantidades anteriores', async () => {
+    const boton = await irADespachos();
+    fireEvent.click(boton);
+    await screen.findByText('Cantidad: 30');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cerrar', exact: true }));
+    api.obtenerMovimientosArmado.mockResolvedValue([{ ...movimientos[1], cantidad: 40 }]);
+    fireEvent.click(boton);
+    await screen.findByText('Cantidad: 40');
+    expect(screen.queryByText('Cantidad: 30')).not.toBeInTheDocument();
+    expect(api.obtenerMovimientosArmado).toHaveBeenCalledTimes(2);
+});
+
+test('una respuesta atrasada no reabre la ventana ni mezcla bultos de otro centro', async () => {
+    let resolver;
+    api.obtenerArmados.mockResolvedValue([armado, { ...armado, id_armado: 28, centro: { nombre: 'Centro B', cliente: 'Cliente B' } }]);
+    api.obtenerMovimientosArmado.mockImplementationOnce(() => new Promise((resolve) => { resolver = resolve; }))
+        .mockResolvedValueOnce([{ ...movimientos[0], nombre_item: 'Router B', numero_serie: 'SERIE-B' }]);
+    fireEvent.click(await irADespachos());
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando bultos');
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle de bultos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver bultos de Centro B' }));
+    await screen.findByText('Router B');
+    await act(async () => { resolver(movimientos); });
+    const modal = within(screen.getByRole('dialog', { name: 'Detalle de bultos - Centro B' }));
+    expect(modal.getByText('Router B')).toBeInTheDocument();
+    expect(modal.queryByText('PC', { exact: true })).not.toBeInTheDocument();
+});
+
+test('muestra un error recuperable y permite volver a consultar', async () => {
+    api.obtenerMovimientosArmado.mockRejectedValueOnce(new Error('Fallo de red'));
+    const boton = await irADespachos();
+    fireEvent.click(boton);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el detalle de bultos');
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle de bultos' }));
+    fireEvent.click(boton);
+    await screen.findByText('Cantidad: 30');
+});
+
+test('una guia ya generada tambien permite consultar todos los bultos sin editar el despacho', async () => {
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([{ id_guia_salida: 10, armado_id: 27, numero_guia: 'GS-123',
+        cajas: ['Caja 1'], estado: 'enviado', tipo_despacho: 'parcial' }]);
+    render(<BodegaRetiros />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Ir a despachos', exact: true }))[0]);
+    const fila = (await screen.findByText('GS-123')).closest('tr');
+    expect(within(fila).getByRole('button', { name: 'Ver despacho' })).toBeInTheDocument();
+    fireEvent.click(within(fila).getByRole('button', { name: 'Ver bultos de Chidhuapi' }));
+    await screen.findByText('Cantidad: 30');
+    expect(within(screen.getByRole('dialog')).getByText('Bulto 2')).toBeInTheDocument();
+    expect(api.actualizarGuiaSalidaArmadoPorId).not.toHaveBeenCalled();
+});

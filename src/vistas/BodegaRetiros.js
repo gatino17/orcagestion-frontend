@@ -36,6 +36,8 @@ import {
   eliminarRetiroTerreno,
 } from "../api";
 import "./BodegaRetiros.css";
+import ModalDetalleBultosArmado from '../components/ModalDetalleBultosArmado';
+import { resumirBultosArmado } from '../utils/resumenBultosArmado';
 
 function formatDate(value) {
   if (!value) return "-";
@@ -236,6 +238,9 @@ export default function BodegaRetiros() {
   const [cajasSeleccionadasGuia, setCajasSeleccionadasGuia] = useState([]);
   const [loadingGuiaCajas, setLoadingGuiaCajas] = useState(false);
   const [pendientesDetalleModal, setPendientesDetalleModal] = useState(null);
+  const [detalleBultos, setDetalleBultos] = useState(null);
+  const peticionBultosRef = useRef(0);
+  useEffect(() => () => { peticionBultosRef.current += 1; }, []);
   const guiaDetalleCacheRef = useRef(new Map());
 
   const normalizeText = (value) =>
@@ -381,6 +386,26 @@ export default function BodegaRetiros() {
       setArmadosSeguimiento([]);
       setArmadosFinalizados([]);
       setGuiasSalida([]);
+    }
+  };
+
+  const cerrarDetalleBultos = () => {
+    peticionBultosRef.current += 1;
+    setDetalleBultos(null);
+  };
+
+  const abrirDetalleBultos = async (armado) => {
+    const armadoId = Number(armado?.id_armado || 0);
+    if (!armadoId) return;
+    const peticion = ++peticionBultosRef.current;
+    setDetalleBultos({ armado, cajas: [], cargando: true, error: '' });
+    try {
+      const movimientos = await obtenerMovimientosArmado(armadoId);
+      if (peticion !== peticionBultosRef.current) return;
+      setDetalleBultos({ armado, cajas: resumirBultosArmado(movimientos, armado.cajas_estado), cargando: false, error: '' });
+    } catch {
+      if (peticion !== peticionBultosRef.current) return;
+      setDetalleBultos({ armado, cajas: [], cargando: false, error: 'No se pudo cargar el detalle de bultos. Cierra y vuelve a intentarlo.' });
     }
   };
 
@@ -3908,6 +3933,11 @@ export default function BodegaRetiros() {
                           )}
                         </td>
                         <td className="text-center">
+                          <div className="d-flex justify-content-center flex-wrap" style={{ gap: 6 }}>
+                            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => abrirDetalleBultos(a)}
+                              aria-label={`Ver bultos de ${a?.centro?.nombre || `armado ${a.id_armado}`}`}>
+                              <i className="fas fa-boxes mr-1" aria-hidden="true" />Bultos
+                            </button>
                           {!guia ? (
                             <button className="btn btn-sm btn-primary" onClick={() => abrirModalGuia(a, null, true)}>
                               <i className="fas fa-file-export mr-1" />
@@ -3970,6 +4000,7 @@ export default function BodegaRetiros() {
                               ) : null}
                             </div>
                           )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -3983,6 +4014,14 @@ export default function BodegaRetiros() {
       ) : null}
       </>
       )}
+
+      {detalleBultos && <ModalDetalleBultosArmado
+        armado={detalleBultos.armado}
+        cajas={detalleBultos.cajas}
+        cargando={detalleBultos.cargando}
+        error={detalleBultos.error}
+        onClose={cerrarDetalleBultos}
+      />}
 
       {activeTab === "inventario" && (
       <div className="card shadow-sm border-0 bodega-tabla">
