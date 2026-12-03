@@ -15,6 +15,7 @@ jest.mock('../api', () => Object.fromEntries([
     'obtenerGuiasSalidaArmado', 'crearGuiaSalidaArmado', 'actualizarGuiaSalidaArmadoPorId',
     'marcarRecepcionCentroGuiaArmado', 'marcarRecepcionCentroGuiaArmadoPorId', 'eliminarGuiaSalidaArmado',
     'eliminarGuiaSalidaArmadoPorId', 'eliminarRetiroTerreno',
+    'cancelarGuiaSalidaArmado',
 ].map((name) => [name, jest.fn(async () => [])])));
 jest.setTimeout(60000);
 configure({ asyncUtilTimeout: 10000 });
@@ -33,12 +34,15 @@ beforeEach(() => {
     api.obtenerArmados.mockResolvedValue([armado]);
     api.obtenerGuiasSalidaArmado.mockResolvedValue([]);
     api.obtenerMovimientosArmado.mockResolvedValue(movimientos);
+    api.obtenerMaterialesArmado.mockResolvedValue([]);
+    api.obtenerEquipos.mockResolvedValue([]);
+    api.obtenerHistorialEquiposArmado.mockResolvedValue({ resumen: [] });
 });
 
 const irADespachos = async () => {
     render(<BodegaRetiros />);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Ir a despachos', exact: true }))[0]);
-    return screen.getByRole('button', { name: 'Ver bultos de Chidhuapi' });
+    return screen.getAllByRole('button', { name: 'Ver bultos de Chidhuapi' })[0];
 };
 
 test.each(['admin', 'bodega'])('el rol %s consulta los bultos junto a Generar guia sin modificar nada', async (rol) => {
@@ -107,4 +111,70 @@ test('una guia ya generada tambien permite consultar todos los bultos sin editar
     await screen.findByText('Cantidad: 30');
     expect(within(screen.getByRole('dialog')).getByText('Bulto 2')).toBeInTheDocument();
     expect(api.actualizarGuiaSalidaArmadoPorId).not.toHaveBeenCalled();
+});
+
+const guiaEnTransito = { id_guia_salida: 10, armado_id: 27, numero_guia: 'GS-27-01',
+    cajas: ['Caja 1'], estado: 'en_transito_centro', fecha_salida: '2026-12-02', tipo_despacho: 'parcial' };
+
+test.each(['admin', 'bodega'])('el rol %s cancela con motivo y mantiene el armado en espera con sus bultos', async (rol) => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Usuario', rol }))}.test`);
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([guiaEnTransito]);
+    api.cancelarGuiaSalidaArmado.mockResolvedValue({ ...guiaEnTransito, estado: 'cancelado', motivo_cancelacion: 'Cambio de centro',
+        fecha_cancelacion: '2026-12-03T13:00:00Z', cancelado_por_nombre: 'Usuario bodega' });
+    await irADespachos();
+    const fila = screen.getByText('GS-27-01').closest('tr');
+    fireEvent.click(within(fila).getByRole('button', { name: 'Cancelar despacho' }));
+    const modal = within(screen.getByRole('dialog', { name: 'Cancelar despacho' }));
+    fireEvent.change(modal.getByRole('textbox'), { target: { value: 'Cambio de centro' } });
+    await act(async () => fireEvent.click(modal.getByRole('button', { name: 'Confirmar cancelacion' })));
+    expect(api.cancelarGuiaSalidaArmado).toHaveBeenCalledWith(10, 'Cambio de centro');
+    expect(screen.queryByRole('dialog', { name: 'Cancelar despacho' })).not.toBeInTheDocument();
+    const espera = screen.getByRole('button', { name: 'Ver bultos de Chidhuapi' }).closest('tr');
+    expect(within(espera).getByText('En espera')).toBeInTheDocument();
+    expect(within(espera).getByRole('button', { name: 'Reactivar despacho' })).toBeInTheDocument();
+    fireEvent.click(within(espera).getByRole('button', { name: /Historial/ }));
+    const cancelada = screen.getByText('GS-27-01').closest('article');
+    expect(within(cancelada).getByText('Despacho cancelado')).toBeInTheDocument();
+    expect(within(cancelada).getByText('Cambio de centro')).toBeInTheDocument();
+    expect(within(cancelada).getByText('Usuario bodega', { exact: false })).toBeInTheDocument();
+    expect(within(cancelada).queryByRole('button', { name: /Recepci.n en centro/ })).not.toBeInTheDocument();
+    expect(within(cancelada).queryByTitle('Eliminar despacho')).not.toBeInTheDocument();
+    expect(within(cancelada).queryByTitle('Editar despacho')).not.toBeInTheDocument();
+    expect(screen.getAllByText('En espera').length).toBeGreaterThan(0);
+    expect(api.eliminarGuiaSalidaArmadoPorId).not.toHaveBeenCalled();
+    expect(api.crearGuiaSalidaArmado).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar historial de despachos' }));
+    fireEvent.click(within(espera).getByRole('button', { name: 'Ver bultos de Chidhuapi' }));
+    await screen.findByText('Cantidad: 30');
+    expect(within(screen.getByRole('dialog')).getByText('SERIE-PC', { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle de bultos' }));
+    fireEvent.click(screen.getByText('Despachos', { exact: true }).closest('button'));
+    expect(screen.getByText('Finalizado completo')).toBeInTheDocument();
+    expect(screen.getByText('En espera')).toBeInTheDocument();
+});
+
+test('una guia cancelada persiste al recargar y deja los bultos disponibles para un nuevo despacho manual', async () => {
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([{ ...guiaEnTransito, estado: 'cancelado', motivo_cancelacion: 'Cambio de centro' }]);
+    api.obtenerMaterialesArmado.mockResolvedValue([{ nombre: 'Cable UTP', cantidad: 30, caja: 'Caja 2' }]);
+    api.obtenerEquipos.mockResolvedValue([{ nombre: 'PC', numero_serie: 'SERIE-PC', caja: 'Caja 1' }]);
+    await irADespachos();
+    expect(screen.getByRole('button', { name: 'En espera: 1 armados' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivar despacho' }));
+    const modal = within(await screen.findByText('Guia de salida a centro').then((titulo) => titulo.closest('.modal-content')));
+    expect(modal.getByRole('checkbox', { name: 'Caja 1', exact: true })).toBeChecked();
+    expect(modal.getByRole('checkbox', { name: 'Caja 2', exact: true })).toBeChecked();
+    expect(api.crearGuiaSalidaArmado).not.toHaveBeenCalled();
+});
+
+test('no ofrece cancelar a consulta ni para despachos recepcionados', async () => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, rol: 'consulta' }))}.test`);
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([guiaEnTransito]);
+    const { unmount } = render(<BodegaRetiros />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Ir a despachos', exact: true }))[0]);
+    expect(screen.queryByRole('button', { name: 'Cancelar despacho' })).not.toBeInTheDocument();
+    unmount();
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, rol: 'admin' }))}.test`);
+    api.obtenerGuiasSalidaArmado.mockResolvedValue([{ ...guiaEnTransito, estado: 'recepcionado_en_centro' }]);
+    await irADespachos();
+    expect(screen.queryByRole('button', { name: 'Cancelar despacho' })).not.toBeInTheDocument();
 });

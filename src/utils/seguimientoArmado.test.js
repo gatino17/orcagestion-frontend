@@ -146,3 +146,52 @@ test('legacy received boxes do not invent a reception date from dispatch', () =>
   expect(linea.etapas[4].completo).toBe(true);
   expect(linea.etapas[4].fecha).toBeUndefined();
 });
+
+const suspendido = () => ({ ...base, estado: 'finalizado', seguimiento: { ...base.seguimiento,
+  despacho: { total_bultos: 2, bultos_enviados: 0, bultos_recibidos: 0, completo: false, recepcion_completa: false,
+    suspendido: true, cancelacion: { fecha_cancelacion_chile: '2026-10-19', motivo_cancelacion: 'Cambio de centro' } },
+} });
+
+test('cancelled dispatch keeps assembly completed but blocks downstream confirmation', () => {
+  const item = suspendido();
+  item.seguimiento.puede_confirmar_instalacion = true;
+  item.seguimiento.asignacion_instalacion = { asignada: true, fecha_inicio: '2000-01-01' };
+  const linea = construirLineaTiempoArmado(item);
+  expect(linea.resumen).toBe('Despacho cancelado');
+  expect(linea.etapas.map((etapa) => etapa.completo)).toEqual([true, true, true, false, false, false]);
+  expect(linea.etapas[3]).toMatchObject({ nombre: 'Despacho cancelado', cancelado: true, actual: true, fecha: '2026-10-19' });
+  expect(linea.estadoAsignacion).toBeNull();
+  expect(linea.puedeConfirmar).toBe(false);
+});
+
+test('cancelled dispatch disappears at the Chile day boundary even if history is requested', () => {
+  const item = suspendido();
+  expect(mostrarArmadoEnCurso(item, false, new Date('2026-10-20T02:59:00Z'))).toBe(true);
+  expect(mostrarArmadoEnCurso(item, false, new Date('2026-10-20T03:01:00Z'))).toBe(false);
+  expect(mostrarArmadoEnCurso(item, true, new Date('2026-10-20T03:01:00Z'))).toBe(false);
+});
+
+test('partial cancellation stays visible when other boxes are still shipping', () => {
+  const item = suspendido();
+  item.seguimiento.despacho.suspendido = false;
+  item.seguimiento.despacho.bultos_enviados = 1;
+  expect(mostrarArmadoEnCurso(item, false, new Date('2026-10-21T15:00:00Z'))).toBe(true);
+  expect(construirLineaTiempoArmado(item).resumen).toBe('Despacho parcial');
+  expect(construirLineaTiempoArmado(item).etapas[3].cancelado).toBe(false);
+});
+
+test('new dispatch resumes the work card without changing the assembly', () => {
+  const item = suspendido();
+  item.seguimiento.despacho = { total_bultos: 2, bultos_enviados: 2, completo: true, suspendido: false, cancelacion: null };
+  expect(mostrarArmadoEnCurso(item, false, new Date('2026-10-21T15:00:00Z'))).toBe(true);
+  expect(construirLineaTiempoArmado(item).suspendido).toBe(false);
+  expect(construirLineaTiempoArmado(item).etapas[3].completo).toBe(true);
+});
+
+test('legacy cancellation without timestamp does not invent a date or installation', () => {
+  const item = suspendido();
+  delete item.seguimiento.despacho.cancelacion.fecha_cancelacion_chile;
+  expect(mostrarArmadoEnCurso(item)).toBe(true);
+  expect(construirLineaTiempoArmado(item).etapas[3].fecha).toBeUndefined();
+  expect(construirLineaTiempoArmado(item).instalacion).toBeNull();
+});

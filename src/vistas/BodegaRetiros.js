@@ -29,6 +29,7 @@ import {
   obtenerGuiasSalidaArmado,
   crearGuiaSalidaArmado,
   actualizarGuiaSalidaArmadoPorId,
+  cancelarGuiaSalidaArmado,
   marcarRecepcionCentroGuiaArmado,
   marcarRecepcionCentroGuiaArmadoPorId,
   eliminarGuiaSalidaArmado,
@@ -38,6 +39,9 @@ import {
 import "./BodegaRetiros.css";
 import ModalDetalleBultosArmado from '../components/ModalDetalleBultosArmado';
 import { resumirBultosArmado } from '../utils/resumenBultosArmado';
+import ModalCancelarDespacho from '../components/ModalCancelarDespacho';
+import { esDespachoCancelado } from '../utils/despachosArmado';
+import PanelDespachosArmado from '../components/PanelDespachosArmado';
 
 function formatDate(value) {
   if (!value) return "-";
@@ -181,7 +185,6 @@ export default function BodegaRetiros() {
   const [enBodegaPageSize, setEnBodegaPageSize] = useState(5);
   const [filtroSerieBaja, setFiltroSerieBaja] = useState("");
   const [filtroTecnicoAsignacion, setFiltroTecnicoAsignacion] = useState("");
-  const [filtroDespachoCentro, setFiltroDespachoCentro] = useState("");
   const [filtroEquiposCentro, setFiltroEquiposCentro] = useState("");
   const [equiposCentroPage, setEquiposCentroPage] = useState(1);
   const [equiposCentroPageSize, setEquiposCentroPageSize] = useState(10);
@@ -219,6 +222,7 @@ export default function BodegaRetiros() {
   const [armadosFinalizados, setArmadosFinalizados] = useState([]);
   const [armadosSeguimiento, setArmadosSeguimiento] = useState([]);
   const [guiasSalida, setGuiasSalida] = useState([]);
+  const [guiaACancelar, setGuiaACancelar] = useState(null);
   const [actasEntrega, setActasEntrega] = useState([]);
   const [permisosTrabajo, setPermisosTrabajo] = useState([]);
   const [mantencionesTerreno, setMantencionesTerreno] = useState([]);
@@ -1329,6 +1333,7 @@ export default function BodegaRetiros() {
         : [];
       const cajasDespachadas = new Set();
       guiasArmado.forEach((guia) => {
+        if (esDespachoCancelado(guia)) return;
         (Array.isArray(guia?.cajas) ? guia.cajas : []).forEach((caja) => {
           const valor = String(caja || "").trim();
           const clave = obtenerClaveCaja(valor); if (clave) cajasDespachadas.add(clave);
@@ -1345,15 +1350,6 @@ export default function BodegaRetiros() {
   }, [armadosSeguimiento, guiasPorArmado]);
 
 
-  const armadosDespachoFiltrados = useMemo(() => {
-    const q = normalizeText(filtroDespachoCentro);
-    return (armadosFinalizados || []).filter((a) => {
-      if (!q) return true;
-      const txt = normalizeText(`${a?.centro?.nombre || ""} ${a?.centro?.cliente || ""} ${a?.id_armado || ""}`);
-      return txt.includes(q);
-    });
-  }, [armadosFinalizados, filtroDespachoCentro]);
-
   const totalDespachosEnTransitoCentro = useMemo(
     () => (guiasSalida || []).filter((g) => normalizeText(g?.estado || "") === "en_transito_centro").length,
     [guiasSalida]
@@ -1363,54 +1359,12 @@ export default function BodegaRetiros() {
     const seleccion = new Set((cajasSeleccionadasGuia || []).map((item) => String(item || "").trim()));
     return (guiaCajasDetalle || []).filter((row) => seleccion.has(String(row?.caja || "").trim()));
   }, [guiaCajasDetalle, cajasSeleccionadasGuia]);
+  const guiaSeleccionada = guiasSalida.find((guia) => Number(guia.id_guia_salida) === guiaSeleccionadaId);
 
   const totalCajasGuiaModal = Math.max(0, (guiaCajasDetalle || []).length);
   const cajasDisponiblesGuiaModal = Math.max(0, (cajasDisponiblesGuia || []).length);
   const cajasYaEnviadasGuiaModal = Math.max(0, totalCajasGuiaModal - cajasDisponiblesGuiaModal);
   const cajasPendientesGuiaModal = Math.max(0, cajasDisponiblesGuiaModal - (cajasSeleccionadasGuia || []).length);
-
-  const despachoRows = useMemo(() => {
-    const contarCajasGuia = (cajas = []) => {
-      const unicas = new Set();
-      (Array.isArray(cajas) ? cajas : []).forEach((caja) => {
-        const valor = String(caja || "").trim();
-        const clave = obtenerClaveCaja(valor); if (clave) unicas.add(clave);
-      });
-      return unicas.size;
-    };
-    return (armadosDespachoFiltrados || []).flatMap((armado) => {
-      const armadoId = Number(armado?.id_armado || 0);
-      const guiasArmado = Array.isArray(guiasPorArmado.get(armadoId)) ? guiasPorArmado.get(armadoId) : [];
-      const cajasDespachadas = new Set();
-      guiasArmado.forEach((guia) => {
-        (Array.isArray(guia?.cajas) ? guia.cajas : []).forEach((caja) => {
-          const valor = String(caja || "").trim();
-          const clave = obtenerClaveCaja(valor); if (clave) cajasDespachadas.add(clave);
-        });
-      });
-      const totalCajas = Number(armado?.total_cajas || 0);
-      const cajasPendientes = Math.max(totalCajas - cajasDespachadas.size, 0);
-      const rows = guiasArmado.map((guia) => ({
-        tipoFila: "guia",
-        rowKey: `desp-${armadoId}-${guia?.id_guia_salida || guia?.numero_guia || Math.random()}`,
-        armado,
-        guia,
-        totalCajas,
-        cajasFila: contarCajasGuia(guia?.cajas),
-      }));
-      if (!guiasArmado.length || cajasPendientes > 0) {
-        rows.unshift({
-          tipoFila: "pendiente",
-          rowKey: `desp-pend-${armadoId}`,
-          armado,
-          guia: null,
-          totalCajas,
-          cajasFila: cajasPendientes || totalCajas,
-        });
-      }
-      return rows;
-    });
-  }, [armadosDespachoFiltrados, guiasPorArmado]);
 
   const algunToggleLogisticaActivo =
     mostrarTablaTransito || mostrarTablaBodega || mostrarTablaAsignaciones || mostrarTablaBajas || mostrarTablaDespachos || mostrarTablaCentros;
@@ -1430,6 +1384,8 @@ export default function BodegaRetiros() {
     const rol = String(usuario?.rol || "").toLowerCase();
     return ["admin", "superadmin"].includes(rol);
   }, [usuario]);
+  const puedeCancelarGuias = ['admin', 'superadmin', 'bodega', 'operaciones', 'almacen', 'logistica', 'logistico']
+    .includes(normalizeText(usuario?.rol));
 
   const codigosExistentesSet = useMemo(() => {
     const set = new Set();
@@ -2103,6 +2059,7 @@ export default function BodegaRetiros() {
     );
     const cajasOcupadas = new Set();
     (Array.isArray(guiasPorArmado.get(Number(armado?.id_armado || 0))) ? guiasPorArmado.get(Number(armado?.id_armado || 0)) : [])
+      .filter((item) => !esDespachoCancelado(item))
       .filter((item) => Number(item?.id_guia_salida || 0) !== Number(guiaExistente?.id_guia_salida || 0))
       .forEach((item) => {
         (Array.isArray(item?.cajas) ? item.cajas : []).forEach((caja) => {
@@ -2269,6 +2226,11 @@ export default function BodegaRetiros() {
     }
   };
 
+  const confirmarCancelacionDespacho = async (motivo) => {
+    const guardada = await cancelarGuiaSalidaArmado(guiaACancelar.id_guia_salida, motivo);
+    setGuiasSalida((prev) => prev.map((guia) => Number(guia.id_guia_salida) === Number(guardada.id_guia_salida) ? guardada : guia));
+  };
+
   const guardarGuiaSalida = async () => {
     if (!armadoGuia?.id_armado) return;
     const armadoId = Number(armadoGuia.id_armado);
@@ -2354,6 +2316,8 @@ export default function BodegaRetiros() {
   };
 
   const imprimirGuiaSalida = () => {
+    const guiaOriginal = guiaSeleccionada;
+    const cancelada = esDespachoCancelado(guiaOriginal);
     if (!armadoGuia) return;
     const numeroGuia = String(formGuia.numero_guia || `GS-${String(armadoGuia.id_armado || "").padStart(4, "0")}`);
     const fechaSalida = formGuia.fecha_salida || new Date().toISOString().slice(0, 10);
@@ -2455,8 +2419,9 @@ export default function BodegaRetiros() {
               <div class="field"><b>Cliente</b>${escHtml(cliente)}</div>
               <div class="field"><b>Centro destino</b>${escHtml(centro)}</div>
               <div class="field"><b>Tecnico encargado</b>${escHtml(tecnico)}</div>
-              <div class="field"><b>Estado</b>En transito a centro</div>
+              <div class="field"><b>Estado</b>${cancelada ? 'DESPACHO CANCELADO' : normalizeText(guiaOriginal?.estado) === 'recepcionado_en_centro' ? 'Recepcionado en centro' : 'En transito a centro'}</div>
             </div>
+            ${cancelada ? `<div class="field" style="border:2px solid #b45309;margin-bottom:12px"><b>DESPACHO CANCELADO</b>${escHtml(guiaOriginal.motivo_cancelacion)}<br/>${escHtml(guiaOriginal.cancelado_por_nombre || '-')} - ${escHtml(formatDate(guiaOriginal.fecha_cancelacion))}</div>` : ''}
             <div class="section-title">Observacion de despacho</div>
             <div class="field">${escHtml(observacion)}</div>
             <div class="section-title">Detalle</div>
@@ -2759,6 +2724,7 @@ export default function BodegaRetiros() {
                     const guiasArmadoSeguimiento = Array.isArray(guiasPorArmado.get(Number(a?.id_armado || 0))) ? guiasPorArmado.get(Number(a?.id_armado || 0)) : [];
                     const cajasDespachadasSeguimiento = new Set();
                     guiasArmadoSeguimiento.forEach((guia) => {
+                      if (esDespachoCancelado(guia)) return;
                       (Array.isArray(guia?.cajas) ? guia.cajas : []).forEach((caja) => {
                         const valor = String(caja || "").trim();
                         const clave = obtenerClaveCaja(valor); if (clave) cajasDespachadasSeguimiento.add(clave);
@@ -2768,7 +2734,7 @@ export default function BodegaRetiros() {
                     const cajasEnviadas = Math.min(cajasDespachadasSeguimiento.size, totalCajasDespacho);
                     const cajasPendientesDespacho = Math.max(totalCajasDespacho - cajasEnviadas, 0);
                     const badgeDespacho = cajasEnviadas <= 0
-                      ? { className: "badge badge-secondary", label: "Sin despacho" }
+                      ? { className: "badge badge-secondary", label: guiasArmadoSeguimiento.some(esDespachoCancelado) ? "En espera" : "Sin despacho" }
                       : cajasPendientesDespacho > 0
                         ? { className: "badge badge-warning", label: "Despacho parcial" }
                         : { className: "badge badge-success", label: "Despacho completo" };
@@ -3853,165 +3819,18 @@ export default function BodegaRetiros() {
       </div>
       ) : null}
 
-      {mostrarTablaDespachos ? (
-      <div className="card shadow-sm border-0 mt-3 bodega-tabla">
-        <div className="card-header bg-white d-flex justify-content-between align-items-center flex-wrap" style={{ gap: 8 }}>
-          <strong>
-            <i className="fas fa-shipping-fast mr-2 text-primary" />
-            Despachos a centro ({despachoRows.length})
-          </strong>
-          <div className="d-flex align-items-center flex-wrap" style={{ gap: 6 }}>
-            <input
-              className="form-control form-control-sm d-inline-block"
-              style={{ width: 260 }}
-              placeholder="Buscar centro / cliente / ID armado"
-              value={filtroDespachoCentro}
-              onChange={(e) => setFiltroDespachoCentro(e.target.value)}
-            />
-            <button className="btn btn-outline-primary btn-sm" onClick={cargarArmadosFinalizados}>
-              <i className="fas fa-sync-alt mr-1" />
-              Recargar
-            </button>
-          </div>
-        </div>
-        <div className="card-body p-0">
-          <div className="table-responsive">
-            <table className="table table-sm mb-0 bodega-table">
-              <thead className="thead-light">
-	                <tr>
-	                  <th>ID armado</th>
-	                  <th>Cliente</th>
-	                  <th>Centro</th>
-	                  <th>Fecha cierre</th>
-	                  <th>Fecha despacho</th>
-	                  <th>Fecha recepción</th>
-	                  <th>Cajas despacho</th>
-	                  <th>Guía salida</th>
-                    <th>Tipo</th>
-	                  <th>Estado despacho</th>
-	                  <th className="text-center">Acción</th>
-	                </tr>
-              </thead>
-              <tbody>
-                {!despachoRows.length ? (
-                  <tr>
-	                    <td colSpan={11} className="text-center py-3 text-muted">
-	                      Sin armados finalizados para despacho.
-	                    </td>
-	                  </tr>
-                ) : (
-                  despachoRows.map((row) => {
-                    const a = row.armado;
-                    const guia = row.guia;
-                    const estado = normalizeText(guia?.estado || "");
-                    return (
-                      <tr key={row.rowKey}>
-                        <td>{a.id_armado}</td>
-	                        <td>{a?.centro?.cliente || "-"}</td>
-	                        <td>{a?.centro?.nombre || "-"}</td>
-	                        <td>{formatDate(a.fecha_cierre || a.fecha_inicio || a.fecha_asignacion)}</td>
-	                        <td>{formatDate(guia?.fecha_salida)}</td>
-	                        <td>{formatDate(guia?.fecha_recepcion_centro)}</td>
-	                        <td>{row.cajasFila || 0}</td>
-	                        <td>{guia?.numero_guia || "-"}</td>
-                        <td>
-                          {guia ? (
-                            <span className={`badge ${normalizeText(guia?.tipo_despacho || "") === "parcial" ? "badge-warning" : "badge-info"}`}>
-                              {normalizeText(guia?.tipo_despacho || "") === "parcial" ? "Parcial" : "Total"}
-                            </span>
-                          ) : (
-                            <span className="badge badge-secondary">Pendiente</span>
-                          )}
-                        </td>
-                        <td>
-                          {!guia ? (
-                            <span className="badge badge-secondary">Pendiente despacho</span>
-                          ) : estado === "recepcionado_en_centro" ? (
-                            <span className="badge badge-success">Recepción en centro</span>
-                          ) : (
-                            <span className="badge badge-warning">En tránsito hacia centro</span>
-                          )}
-                        </td>
-                        <td className="text-center">
-                          <div className="d-flex justify-content-center flex-wrap" style={{ gap: 6 }}>
-                            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => abrirDetalleBultos(a)}
-                              aria-label={`Ver bultos de ${a?.centro?.nombre || `armado ${a.id_armado}`}`}>
-                              <i className="fas fa-boxes mr-1" aria-hidden="true" />Bultos
-                            </button>
-                          {!guia ? (
-                            <button className="btn btn-sm btn-primary" onClick={() => abrirModalGuia(a, null, true)}>
-                              <i className="fas fa-file-export mr-1" />
-                              {Array.isArray(guiasPorArmado.get(Number(a?.id_armado || 0))) && guiasPorArmado.get(Number(a?.id_armado || 0)).length
-                                ? "Nuevo despacho"
-                                : "Generar guía"}
-                            </button>
-                          ) : estado !== "recepcionado_en_centro" ? (
-                            <div className="d-flex justify-content-center" style={{ gap: 6, flexWrap: "wrap" }}>
-                              <button className="btn btn-sm btn-outline-primary" onClick={() => abrirModalGuia(a, guia, false)}>
-                                <i className="fas fa-eye mr-1" />
-                                Ver despacho
-                              </button>
-                              <button className="btn btn-sm btn-outline-success" onClick={() => marcarRecepcionCentro(guia)}>
-                                <i className="fas fa-check mr-1" />
-                                Recepción en centro
-                              </button>
-                              {esAdminBodega ? (
-                                <button
-                                  className="btn btn-sm btn-outline-warning"
-                                  onClick={() => abrirModalGuia(a, guia, true)}
-                                  title="Editar despacho"
-                                >
-                                  <i className="fas fa-pen" />
-                                </button>
-                              ) : null}
-                              {esAdminBodega ? (
-                                <button
-                                  className="btn btn-sm btn-outline-danger"
-                                  onClick={() => eliminarGuiaSalida(guia)}
-                                  title="Eliminar despacho"
-                                >
-                                  <i className="fas fa-trash-alt" />
-                                </button>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <div className="d-flex justify-content-center" style={{ gap: 6, flexWrap: "wrap" }}>
-                              <button className="btn btn-sm btn-outline-secondary" onClick={() => abrirModalGuia(a, guia, false)}>
-                                <i className="fas fa-eye mr-1" />
-                                Ver despacho
-                              </button>
-                              {esAdminBodega ? (
-                                <button
-                                  className="btn btn-sm btn-outline-warning"
-                                  onClick={() => abrirModalGuia(a, guia, true)}
-                                  title="Editar despacho"
-                                >
-                                  <i className="fas fa-pen" />
-                                </button>
-                              ) : null}
-                              {esAdminBodega ? (
-                                <button
-                                  className="btn btn-sm btn-outline-danger"
-                                  onClick={() => eliminarGuiaSalida(guia)}
-                                  title="Eliminar despacho"
-                                >
-                                  <i className="fas fa-trash-alt" />
-                                </button>
-                              ) : null}
-                            </div>
-                          )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-      ) : null}
+      {mostrarTablaDespachos && <PanelDespachosArmado
+        armados={armadosFinalizados}
+        guias={guiasSalida}
+        onRecargar={cargarArmadosFinalizados}
+        onBultos={abrirDetalleBultos}
+        onAbrirGuia={abrirModalGuia}
+        onRecepcionar={marcarRecepcionCentro}
+        onCancelar={(armado, guia) => setGuiaACancelar({ ...guia, centro_nombre: armado?.centro?.nombre || '' })}
+        onEliminar={eliminarGuiaSalida}
+        esAdmin={esAdminBodega}
+        puedeCancelar={puedeCancelarGuias}
+      />}
       </>
       )}
 
@@ -4022,6 +3841,7 @@ export default function BodegaRetiros() {
         error={detalleBultos.error}
         onClose={cerrarDetalleBultos}
       />}
+      {guiaACancelar && <ModalCancelarDespacho guia={guiaACancelar} onClose={() => setGuiaACancelar(null)} onConfirm={confirmarCancelacionDespacho} />}
 
       {activeTab === "inventario" && (
       <div className="card shadow-sm border-0 bodega-tabla">
@@ -5754,6 +5574,10 @@ export default function BodegaRetiros() {
                       <div className="mb-3 p-2 rounded" style={{ background: "#fff", border: "1px solid #e2e8f0" }}>
                         <strong>Centro:</strong> {armadoGuia?.centro?.nombre || "-"}
                       </div>
+                      {esDespachoCancelado(guiaSeleccionada) && <div className="alert alert-warning">
+                        <strong>Despacho cancelado</strong>
+                        <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{guiaSeleccionada.motivo_cancelacion}</div>
+                      </div>}
 
                       <div className="form-group">
                         <label className="small text-muted mb-1">N guia</label>
@@ -6042,7 +5866,7 @@ export default function BodegaRetiros() {
               <div className="modal-footer" style={{ background: "#f8fafc", borderTop: "1px solid #dbeafe", padding: "16px 22px" }}>
                 <div className="d-flex w-100 justify-content-between align-items-center flex-wrap" style={{ gap: 12 }}>
                   <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
-                    {cajasSeleccionadasGuia.length} cajas listas para este despacho.
+                    {esDespachoCancelado(guiaSeleccionada) ? `Bultos del despacho cancelado: ${cajasSeleccionadasGuia.length}.` : `${cajasSeleccionadasGuia.length} cajas listas para este despacho.`}
                   </div>
                   <div className="d-flex flex-wrap" style={{ gap: 10 }}>
                     <button

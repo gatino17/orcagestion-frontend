@@ -1063,6 +1063,11 @@ button.metric-card.active {
     background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 55%, #f0fdf4 100%);
 }
 
+.home-work-item.from-armado.is-dispatch-cancelled {
+    border-color: #fca5a5;
+    background: linear-gradient(135deg, #fff1f2 0%, #ffffff 100%);
+}
+
 .home-work-item.from-support-resolved {
     border-color: rgba(22, 163, 74, 0.34);
     background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 100%);
@@ -1516,6 +1521,10 @@ button.metric-card.active {
 }
 .is-done .home-armado-step { background: var(--timeline-blue); border-color: var(--timeline-blue); color: white; font-size: .65rem; }
 .is-current .home-armado-step { border: 2px solid #e3a11b; color: #bb7900; background: #fff4d8; }
+.is-cancelled .home-armado-step { border: 2px solid #dc2626; color: #b91c1c; background: #fee2e2; font-size: .75rem; }
+.home-armado-timeline .is-cancelled strong { color: #b91c1c; }
+.home-armado-cancellation { display: grid; gap: .25rem; margin-bottom: .65rem; padding: .6rem .75rem; border-radius: 10px; background: #fee2e2; color: #991b1b; font-size: .75rem; overflow-wrap: anywhere; }
+.home-armado-cancellation span { white-space: pre-wrap; }
 .home-armado-timeline strong { display: block; font-size: .68rem; line-height: 1.3; color: #3e5369; }
 .home-armado-timeline small { display: block; font-size: .63rem; margin-top: .25rem; color: #687d91; line-height: 1.35; }
 .home-armado-tracking-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; font-size: .72rem; color: #50697c; }

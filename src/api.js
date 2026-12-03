@@ -2076,6 +2076,13 @@ export const actualizarGuiaSalidaArmadoPorId = async (idGuiaSalida, data) => {
     }
 };
 
+export const cancelarGuiaSalidaArmado = async (idGuiaSalida, motivo) => {
+    const token = localStorage.getItem('token');
+    const response = await axios.post(`${BASE_URL}/armados/guias-salida/${idGuiaSalida}/cancelar`, { motivo },
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {});
+    return response.data;
+};
+
 export const marcarRecepcionCentroGuiaArmado = async (armadoId, data = {}) => {
     try {
         const response = await axios.post(`${BASE_URL}/armados/${armadoId}/guia-salida/recepcion-centro`, data);

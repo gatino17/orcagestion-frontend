@@ -1,8 +1,16 @@
 import axios from 'axios';
-import { API_BASE_URL, obtenerArmados, cerrarBultoArmadoAdmin, abrirBultoArmadoAdmin, eliminarBultoArmadoAdmin } from './api';
+import { API_BASE_URL, obtenerArmados, cerrarBultoArmadoAdmin, abrirBultoArmadoAdmin, eliminarBultoArmadoAdmin, cancelarGuiaSalidaArmado } from './api';
 
 jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
 afterEach(() => localStorage.removeItem('token'));
+
+test('cancelar despacho envia solo el motivo y la identidad se verifica en backend', async () => {
+  localStorage.setItem('token', 'sesion-bodega');
+  axios.post.mockResolvedValue({ data: { id_guia_salida: 10, estado: 'cancelado' } });
+  expect(await cancelarGuiaSalidaArmado(10, 'Cambio de centro')).toEqual({ id_guia_salida: 10, estado: 'cancelado' });
+  expect(axios.post).toHaveBeenLastCalledWith(`${API_BASE_URL}/armados/guias-salida/10/cancelar`, { motivo: 'Cambio de centro' },
+    { headers: { Authorization: 'Bearer sesion-bodega' } });
+});
 
 test('authenticated armado GET uses canonical URL without CORS preflight redirect', async () => {
   localStorage.setItem('token', 'test-session-token');

@@ -11,6 +11,7 @@ import LineaTiempoArmado from '../components/LineaTiempoArmado';
 import ConfirmarInstalacionArmado from '../components/ConfirmarInstalacionArmado';
 import { construirLineaTiempoArmado, mostrarArmadoEnCurso } from '../utils/seguimientoArmado';
 import { normalizarResponsabilidadFalla } from '../utils/soporteResponsabilidad';
+import { esDespachoCancelado } from '../utils/despachosArmado';
 
 import { cargarActividades, modificarActividad, agregarActividad } from '../controllers/actividadesControllers';
 import { cargarEncargados } from '../controllers/encargadosControllers';
@@ -677,6 +678,7 @@ const armadosHomeOperativos = (Array.isArray(armadosHome) ? armadosHome : []).ma
   const guiasArmado = Array.isArray(guiasPorArmadoHome.get(armadoId)) ? guiasPorArmadoHome.get(armadoId) : [];
   const bultosDespachados = new Set();
   guiasArmado.forEach((guia) => {
+    if (esDespachoCancelado(guia)) return;
     (Array.isArray(guia?.cajas) ? guia.cajas : []).forEach((caja) => {
       const clave = obtenerClaveCaja(caja);
       if (clave) bultosDespachados.add(clave);
@@ -694,7 +696,7 @@ const armadosHomeOperativos = (Array.isArray(armadosHome) ? armadosHome : []).ma
 
 	  const despachoOperativo =
 	    bultosEnviados <= 0
-	      ? { label: "Sin despacho", pillClass: "home-calendar-status-muted", order: 0 }
+	      ? { label: armado.seguimiento?.despacho?.suspendido ? "Despacho cancelado" : "Sin despacho", pillClass: "home-calendar-status-muted", order: 0 }
 	      : bultosPendientes > 0
 	        ? { label: "Despacho parcial", pillClass: "home-calendar-status-warning", order: 1 }
 	        : { label: "Despacho completo", pillClass: "home-calendar-status-success", order: 2 };
@@ -755,7 +757,8 @@ const trabajosCursoHoyOperativos = [
     };
   }),
   ...trabajosCursoHoy.filter((actividad) => !actividad.armado_id || !armadosHome.some((armado) =>
-    mostrarArmadoEnCurso(armado) && Number(armado.id_armado) === Number(actividad.armado_id))).map((actividad) => {
+    (mostrarArmadoEnCurso(armado) || (!armado.seguimiento?.instalacion && armado.seguimiento?.despacho?.suspendido))
+    && Number(armado.id_armado) === Number(actividad.armado_id))).map((actividad) => {
     const estado = String(actividad.estado || "Sin estado");
     return {
       key: `actividad-${actividad.id_actividad}`,
@@ -791,10 +794,10 @@ const trabajosCursoHoyOperativos = [
         fecha: armado.fecha_inicio || armado.fecha_asignacion,
         tecnicos: obtenerTecnicosArmadoHome(armado),
 	        estado,
-	        estadoClass: linea.instalacion ? "finalizado" : "en-progreso",
+	        estadoClass: linea.instalacion ? "finalizado" : linea.suspendido ? "cancelado" : "en-progreso",
 	        destacado: false,
 	        tipoClass: "home-state-pendiente",
-	        extraClass: linea.instalacion ? "from-armado is-installed" : "from-armado",
+	        extraClass: linea.instalacion ? "from-armado is-installed" : linea.suspendido ? "from-armado is-dispatch-cancelled" : "from-armado",
 	        orden: 1,
 	        timestamp: new Date(armado.fecha_inicio || armado.fecha_asignacion || 0).getTime() || 0
 	      };

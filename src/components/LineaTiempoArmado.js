@@ -8,22 +8,28 @@ export default function LineaTiempoArmado({ armado, onConfirmar }) {
     <div className="home-armado-tracking">
       <ol className="home-armado-timeline" aria-label="Seguimiento del armado">
         {linea.etapas.map((etapa) => (
-          <li key={etapa.nombre} className={etapa.completo ? 'is-done' : etapa.actual ? 'is-current' : ''}
+          <li key={etapa.nombre} className={etapa.cancelado ? 'is-cancelled' : etapa.completo ? 'is-done' : etapa.actual ? 'is-current' : ''}
             aria-current={etapa.actual ? 'step' : undefined}>
-            <span className="home-armado-step" aria-label={etapa.completo ? 'Completado' : 'Pendiente'}>
-              <i className={etapa.completo ? 'fas fa-check' : 'fas fa-circle'} aria-hidden="true" />
+            <span className="home-armado-step" aria-label={etapa.cancelado ? 'Cancelado' : etapa.completo ? 'Completado' : 'Pendiente'}>
+              <i className={etapa.cancelado ? 'fas fa-times' : etapa.completo ? 'fas fa-check' : 'fas fa-circle'} aria-hidden="true" />
             </span>
             <strong>{etapa.nombre}</strong>
             <small>{etapa.completo || etapa.fecha ? fechaEtapaArmado(etapa.fecha) : 'Pendiente'}</small>
           </li>
         ))}
       </ol>
-      {!instalacion && <div className="home-armado-installers">
+      {!instalacion && !linea.suspendido && <div className="home-armado-installers">
         <strong>{linea.estadoAsignacion}</strong>
         {linea.asignacion && <>
           <span>Fecha: {linea.asignacion.fecha_inicio ? fechaEtapaArmado(linea.asignacion.fecha_inicio) : 'Por definir'}</span>
           <span>Instaladores: {linea.asignacion.instaladores?.map((item) => item.nombre).join(' / ') || 'Sin asignar'}</span>
         </>}
+      </div>}
+      {linea.cancelacion && <div className="home-armado-cancellation" role="note" aria-label="Detalle de cancelacion del despacho">
+        <strong>{linea.suspendido ? 'En espera' : 'Cancelacion parcial'}{linea.cancelacion.numero_guia ? ` / ${linea.cancelacion.numero_guia}` : ''}</strong>
+        <span>{linea.cancelacion.motivo_cancelacion || 'Sin motivo registrado'}</span>
+        <small>{linea.cancelacion.cancelado_por_nombre || 'Usuario sin registrar'}
+          {linea.cancelacion.fecha_cancelacion && ` / ${new Date(linea.cancelacion.fecha_cancelacion).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })}`}</small>
       </div>}
       <div className="home-armado-tracking-footer">
         <span>{despacho.total_bultos > 0

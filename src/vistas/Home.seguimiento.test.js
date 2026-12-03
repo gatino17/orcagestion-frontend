@@ -48,6 +48,55 @@ beforeEach(() => {
 });
 const tarjeta = () => screen.getByText('Trabajo en curso de hoy').closest('.home-work-card');
 
+const armadoCancelado = (fecha = fechaHoyChile()) => armado(1, { seguimiento: { ...armado(1).seguimiento,
+  despacho: { total_bultos: 2, bultos_enviados: 0, bultos_recibidos: 0, completo: false, recepcion_completa: false,
+    suspendido: true, cancelacion: { numero_guia: 'GS-27-01', motivo_cancelacion: 'Cambio de centro',
+      cancelado_por_nombre: 'Encargado bodega', fecha_cancelacion: `${fecha}T15:00:00Z`, fecha_cancelacion_chile: fecha } },
+} });
+
+test('Home muestra cancelacion roja en despacho con motivo sin completar recepcion ni instalacion', async () => {
+  obtenerArmados.mockResolvedValue([armadoCancelado()]);
+  render(<Home />);
+  await waitFor(() => expect(within(tarjeta()).getByText('Centro 1')).toBeInTheDocument());
+  const pasos = within(within(tarjeta()).getByRole('list', { name: 'Seguimiento del armado' })).getAllByRole('listitem');
+  expect(pasos.slice(0, 3).every((paso) => paso.classList.contains('is-done'))).toBe(true);
+  expect(pasos[3]).toHaveClass('is-cancelled');
+  expect(within(pasos[3]).getByLabelText('Cancelado')).toBeInTheDocument();
+  expect(pasos[3]).toHaveTextContent('Despacho cancelado');
+  expect(pasos[4]).not.toHaveClass('is-done');
+  expect(pasos[5]).not.toHaveClass('is-done');
+  const nota = within(tarjeta()).getByRole('note', { name: 'Detalle de cancelacion del despacho' });
+  expect(nota).toHaveTextContent('Cambio de centro');
+  expect(nota).toHaveTextContent('Encargado bodega');
+  expect(nota).toHaveTextContent('GS-27-01');
+  expect(tarjeta().querySelector('.from-armado')).toHaveClass('is-dispatch-cancelled');
+  expect(within(tarjeta()).queryByText('Instalacion asignada')).not.toBeInTheDocument();
+  expect(within(tarjeta()).queryByRole('button', { name: 'Confirmar instalacion' })).not.toBeInTheDocument();
+  expect(within(tarjeta()).getByText('0 de 2 bultos enviados', { exact: false })).toBeInTheDocument();
+});
+
+test('cancelacion de un dia anterior oculta armado y no lo duplica como actividad vinculada', async () => {
+  obtenerArmados.mockResolvedValue([armadoCancelado('2000-01-01'), armado(2)]);
+  cargarActividades.mockResolvedValue([{ id_actividad: 7, armado_id: 1, area: 'Instalacion',
+    estado: 'En progreso', fecha_inicio: '2000-01-01', centro: { nombre: 'Centro 1', cliente: 'Cliente A' } }]);
+  render(<Home />);
+  await waitFor(() => expect(within(tarjeta()).getByText('Centro 2')).toBeInTheDocument());
+  expect(within(tarjeta()).queryByText('Centro 1')).not.toBeInTheDocument();
+  expect(tarjeta().querySelectorAll('.home-work-item')).toHaveLength(1);
+});
+
+test('una cancelacion parcial no oculta otros bultos en transito ni los marca cancelados', async () => {
+  const item = armadoCancelado('2000-01-01');
+  Object.assign(item.seguimiento.despacho, { suspendido: false, bultos_enviados: 1 });
+  obtenerArmados.mockResolvedValue([item]);
+  render(<Home />);
+  await waitFor(() => expect(within(tarjeta()).getByText('Centro 1')).toBeInTheDocument());
+  expect(within(tarjeta()).getByText('Despacho parcial')).toBeInTheDocument();
+  expect(within(tarjeta()).getByRole('note')).toHaveTextContent('Cancelacion parcial');
+  expect(tarjeta().querySelector('.is-cancelled')).not.toBeInTheDocument();
+  expect(tarjeta().querySelector('.from-armado')).not.toHaveClass('is-dispatch-cancelled');
+});
+
 test('inventory with Home permission sees all timelines without permission to edit armados', async () => {
   const payload = { rol: 'inventario', paginas: ['inicio', 'inventario_bodega'] };
   localStorage.setItem('token', `e30.${btoa(JSON.stringify(payload))}.test`);

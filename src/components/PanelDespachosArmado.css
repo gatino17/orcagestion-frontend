@@ -1,0 +1,23 @@
+.bodega-despachos-estados { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 16px 16px 10px; }
+.bodega-despachos-estado, .bodega-despachos-badge { --tono: #475569; --borde: #cbd5e1; --fondo: #f1f5f9; }
+.bodega-despachos-panel .estado-en_transito { --tono: #1d4ed8; --borde: #93c5fd; --fondo: #eff6ff; }
+.bodega-despachos-panel .estado-en_espera { --tono: #9a3412; --borde: #fdba74; --fondo: #fff7ed; }
+.bodega-despachos-panel .estado-recepcionados { --tono: #047857; --borde: #6ee7b7; --fondo: #ecfdf5; }
+.bodega-despachos-estado { display: flex; align-items: center; gap: 12px; padding: 14px; text-align: left; border: 1px solid var(--borde); border-radius: 14px; color: var(--tono); background: linear-gradient(135deg, var(--fondo), #fff); transition: box-shadow .15s, border-color .15s; }
+.bodega-despachos-estado > i { font-size: 1.2rem; }
+.bodega-despachos-estado > span { flex: 1; min-width: 0; font-weight: 700; font-size: .88rem; }
+.bodega-despachos-estado small { display: block; font-size: .69rem; font-weight: 400; margin-top: 3px; color: #64748b; }
+.bodega-despachos-estado > strong { font-size: 1.6rem; line-height: 1; }
+.bodega-despachos-estado:hover, .bodega-despachos-estado[aria-pressed="true"] { border-color: var(--tono); box-shadow: inset 0 0 0 1px var(--tono), 0 5px 14px #0f172a0d; }
+.bodega-despachos-estado:focus-visible { outline: 3px solid var(--borde); outline-offset: 3px; }
+.bodega-despachos-badge { display: inline-block; padding: 4px 8px; border: 1px solid var(--borde); border-radius: 999px; color: var(--tono); background: var(--fondo); font-size: .7rem; font-weight: 700; white-space: nowrap; }
+.bodega-despachos-busqueda { display: flex; gap: 6px; flex-wrap: wrap; }
+.bodega-despachos-busqueda input { width: 260px; max-width: 100%; }
+.bodega-despachos-filtro { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 0 18px 8px; font-size: .75rem; color: #64748b; }
+.bodega-despachos-motivo { max-width: 270px; font-size: .75rem; color: #9a3412; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bodega-despachos-historial { background: #0f172a80; z-index: 1100; }
+.bodega-despachos-historial .modal-header { background: linear-gradient(135deg, #eff6ff, #fff); }
+.bodega-despachos-registro { padding: 16px; border: 1px solid #dbe4ef; border-radius: 12px; margin-bottom: 12px; }
+.bodega-despachos-registro:last-child { margin-bottom: 0; }
+@media (max-width: 991px) { .bodega-despachos-estados { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 399px) { .bodega-despachos-estados { grid-template-columns: 1fr; } .bodega-despachos-busqueda { width: 100%; } .bodega-despachos-busqueda input { flex: 1; min-width: 0; } }
