@@ -524,6 +524,21 @@
   color: #b45309;
 }
 
+.week-day-cancelado {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.week-day-cancelado .week-day-status,
+.week-day-cancellation {
+  color: #b91c1c;
+}
+
+.week-day-cancellation {
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
 .week-day-bloqueado {
   background: #e2e8f0;
   border-color: #cbd5e1;
@@ -744,6 +759,23 @@
 
 .disp-armado {
   background: #f59e0b;
+}
+
+.disp-cancelado,
+.disp-cancellation-marker {
+  background: #dc2626;
+  border-color: #b91c1c;
+}
+
+.disp-cancellation-marker {
+  display: inline-block;
+  position: relative;
+  z-index: 1;
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-radius: 50%;
+  vertical-align: top;
 }
 
 .disp-client-0 .disp-terreno {

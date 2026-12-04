@@ -32,6 +32,7 @@ import { cargarUsuarios } from "../controllers/usuariosControllers";
 import "./Calendario.css";
 import SelectorArmadoInstalacion from '../components/SelectorArmadoInstalacion';
 import SelectorCentroArmado from '../components/SelectorCentroArmado';
+import { esActividadCancelada, etiquetaCancelaciones, tecnicoEnArmado } from '../utils/disponibilidadCalendario';
 
 const estadoOptions = [
   { label: "Todos los estados", value: "" },
@@ -135,6 +136,18 @@ const parseFechaCalendario = (value) => {
   return fecha;
 };
 
+const cancelacionesEnFecha = (actividades, fecha) => actividades.filter((actividad) => {
+  const inicio = parseFechaCalendario(actividad?.fecha_inicio);
+  const fin = parseFechaCalendario(actividad?.fecha_termino || actividad?.fecha_inicio);
+  return inicio && fin && inicio <= fecha && fecha <= fin;
+});
+
+const detalleCancelaciones = (actividades) => actividades.length
+  ? `${actividades.map((actividad) =>
+    `${etiquetaCancelaciones([actividad])}: ${[actividad?.centro?.cliente, actividad?.centro?.nombre, actividad?.nombre_actividad]
+      .filter(Boolean).join(" / ")}`).join(" | ")}. No ocupa al tecnico.`
+  : "";
+
 const toDateKeyValue = (value) => {
   const d = parseFechaCalendario(value);
   if (!d) return "";
@@ -212,6 +225,8 @@ function Calendario() {
   const location = useLocation();
   const navigate = useNavigate();
   const [actividades, setActividades] = useState([]);
+  const [cancelandoActividadId, setCancelandoActividadId] = useState(null);
+  const cancelacionActividadEnCurso = React.useRef(false);
   const [encargados, setEncargados] = useState([]);
   const [centros, setCentros] = useState([]);
   const [soportesTerrenoPendientes, setSoportesTerrenoPendientes] = useState([]);
@@ -438,6 +453,27 @@ function Calendario() {
     if (window.confirm("¿Estás seguro de que deseas eliminar esta actividad?")) {
       await borrarActividad(id);
       setActividades((prev) => prev.filter((act) => act.id_actividad !== id));
+    }
+  };
+
+  const handleCancelarActividad = async (actividad) => {
+    const estado = String(actividad.estado || '').trim().toLowerCase();
+    if (cancelacionActividadEnCurso.current || ['finalizado', 'cancelado', 'cancelada', 'anulado', 'anulada'].includes(estado)) return;
+    if (!window.confirm(`Cancelar la actividad "${actividad.nombre_actividad || 'Sin nombre'}"? Se conservara en el historial y dejara de mostrarse como pendiente en la app movil cuando actualice sus datos.`)) return;
+    cancelacionActividadEnCurso.current = true;
+    setCancelandoActividadId(actividad.id_actividad);
+    try {
+      await modificarActividad(actividad.id_actividad, { estado: 'Cancelado' });
+      setActividades((prev) => prev.map((item) => String(item.id_actividad) === String(actividad.id_actividad)
+        ? { ...item, estado: 'Cancelado' } : item));
+      setToastAsignacionTipo('success');
+      setToastAsignacion('Actividad cancelada. Se conserva en el historial y dejara de aparecer como pendiente al actualizar la app movil.');
+    } catch (error) {
+      setToastAsignacionTipo('warning');
+      setToastAsignacion(error?.response?.data?.message || 'No se pudo cancelar la actividad. Intenta nuevamente.');
+    } finally {
+      cancelacionActividadEnCurso.current = false;
+      setCancelandoActividadId(null);
     }
   };
 
@@ -965,19 +1001,6 @@ function Calendario() {
     return base;
   }, [proximasActividades]);
 
-  const tecnicoEnArmado = (armado, tecnicoUserId, tecnicoNombre) => {
-    const idArmado = Number(armado?.tecnico_id || armado?.tecnico?.id || 0) || null;
-    if (tecnicoUserId && idArmado) return idArmado === tecnicoUserId;
-    const activos = Array.isArray(armado?.tecnicos_asignados) ? armado.tecnicos_asignados : [];
-    if (tecnicoUserId && activos.some((tec) => Number(tec?.id || 0) === tecnicoUserId)) return true;
-    const nombreArmado = normalizarNombreTecnico(
-      armado?.tecnico?.nombre || armado?.tecnico?.name || armado?.tecnico_nombre || ""
-    );
-    const nombreTecnico = normalizarNombreTecnico(tecnicoNombre);
-    if (nombreArmado && nombreArmado === nombreTecnico) return true;
-    return activos.some((tec) => normalizarNombreTecnico(tec?.nombre || "") === nombreTecnico);
-  };
-
   const disponibilidadTecnicos = useMemo(() => {
     const normalizarInicioDia = (fecha) => parseFechaCalendario(fecha);
     const sumarDias = (fecha, dias) => {
@@ -1041,11 +1064,10 @@ function Calendario() {
           return String(b?.tecnico?.nombre_encargado || "").trim() === tecnicoNombre;
         });
 
-      const actividadesTecnico = (Array.isArray(actividades) ? actividades : []).filter((act) => {
-        const estado = String(act?.estado || "").toLowerCase();
-        if (estado === "cancelado") return false;
-        return tecnicoEnActividad(act, tecnicoId, tecnicoNombre);
-      });
+      const asignacionesTecnico = (Array.isArray(actividades) ? actividades : [])
+        .filter((act) => tecnicoEnActividad(act, tecnicoId, tecnicoNombre));
+      const actividadesTecnico = asignacionesTecnico.filter((act) => !esActividadCancelada(act));
+      const actividadesCanceladas = asignacionesTecnico.filter(esActividadCancelada);
       const armadosTecnico = (Array.isArray(armadosCalendario) ? armadosCalendario : []).filter((armado) => {
         const estado = String(armado?.estado || "").toLowerCase();
         if (estado === "cancelado") return false;
@@ -1171,12 +1193,16 @@ function Calendario() {
       const bloqueoSemanaTone =
         tiposBloqueoSemanaLista.length === 1 ? getBloqueoTipoTone(tiposBloqueoSemanaLista[0]) : "bloqueo-tipo-default";
 
+      const canceladasHoy = cancelacionesEnFecha(actividadesCanceladas, hoy);
+      const cancelacionesHoy = detalleCancelaciones(canceladasHoy);
       const estadoHoyTexto = bloqueoActual
         ? `No disponible hoy por ${getBloqueoTipoLabel(bloqueoActual?.tipo).toLowerCase()}`
         : enTerrenoHoy
         ? "En terreno hoy"
         : enArmadoHoy
         ? "En armado hoy"
+        : cancelacionesHoy
+        ? etiquetaCancelaciones(canceladasHoy)
         : "Disponible hoy";
       const estadoHoyClase = bloqueoActual
         ? "bg-secondary"
@@ -1184,6 +1210,8 @@ function Calendario() {
         ? "bg-info text-dark"
         : enArmadoHoy
         ? "bg-warning text-dark"
+        : cancelacionesHoy
+        ? "bg-danger"
         : "bg-success";
       const nombreDia = (fecha) => {
         const dias = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
@@ -1233,6 +1261,9 @@ function Calendario() {
           return inicio <= fecha && fecha <= fin;
         });
 
+        const canceladasDia = cancelacionesEnFecha(actividadesCanceladas, fecha);
+        const cancelaciones = detalleCancelaciones(canceladasDia);
+        const cancelacionLabel = etiquetaCancelaciones(canceladasDia);
         let estadoDia = "oficina";
         let labelDia = "Libre";
         let toneDia = "week-day-oficina";
@@ -1248,6 +1279,10 @@ function Calendario() {
           estadoDia = "armado";
           labelDia = "Armado";
           toneDia = "week-day-armado";
+        } else if (cancelaciones) {
+          estadoDia = "cancelado";
+          labelDia = cancelacionLabel;
+          toneDia = "week-day-cancelado";
         }
 
         return {
@@ -1255,7 +1290,9 @@ function Calendario() {
           dayLabel: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][idx],
           estado: estadoDia,
           label: labelDia,
-          tone: toneDia
+          tone: toneDia,
+          cancelaciones,
+          cancelacionLabel
         };
       });
 
@@ -1263,6 +1300,7 @@ function Calendario() {
         name: tecnicoNombre,
         estadoHoyTexto,
         estadoHoyClase,
+        cancelacionesHoy,
         proximoHito,
         diasTerreno,
         diasArmado,
@@ -1326,11 +1364,10 @@ function Calendario() {
           if (tecnicoId && idBloqueo) return idBloqueo === tecnicoId;
           return String(b?.tecnico?.nombre_encargado || "").trim() === tecnicoNombre;
         });
-      const actividadesTecnico = (Array.isArray(actividades) ? actividades : []).filter((act) => {
-        const estado = String(act?.estado || "").toLowerCase();
-        if (estado === "cancelado") return false;
-        return tecnicoEnActividad(act, tecnicoId, tecnicoNombre);
-      });
+      const asignacionesTecnico = (Array.isArray(actividades) ? actividades : [])
+        .filter((act) => tecnicoEnActividad(act, tecnicoId, tecnicoNombre));
+      const actividadesTecnico = asignacionesTecnico.filter((act) => !esActividadCancelada(act));
+      const actividadesCanceladas = asignacionesTecnico.filter(esActividadCancelada);
       const armadosTecnico = (Array.isArray(armadosCalendario) ? armadosCalendario : []).filter((armado) => {
         const estado = String(armado?.estado || "").toLowerCase();
         if (estado === "cancelado") return false;
@@ -1339,6 +1376,8 @@ function Calendario() {
 
       const estados = dias.map((d) => {
         const fecha = normalizarInicioDia(d.key);
+        const canceladasDia = cancelacionesEnFecha(actividadesCanceladas, fecha);
+        const cancelaciones = detalleCancelaciones(canceladasDia);
         const bloqueosDia = bloqueosTecnico.filter((b) => {
           const ini = normalizarInicioDia(b?.fecha_inicio);
           const fin = normalizarInicioDia(b?.fecha_fin);
@@ -1388,6 +1427,7 @@ function Calendario() {
             .join(" | ");
           return {
             estado: "bloqueado",
+            cancelaciones,
             detalle: detalleActividades
               ? `Bloqueado: ${detalleBloqueos} | Terreno: ${detalleActividades}`
               : `Bloqueado: ${detalleBloqueos}`,
@@ -1398,6 +1438,7 @@ function Calendario() {
         if (actividadesDia.length) {
           return {
             estado: "terreno",
+            cancelaciones,
             detalle: `Terreno: ${detalleActividades}`,
             key: `terreno:${actividadKey}`,
             clienteTone
@@ -1406,8 +1447,15 @@ function Calendario() {
         if (armadosDia.length) {
           return {
             estado: "armado",
+            cancelaciones,
             detalle: `Armado: ${detalleArmados}`,
             key: `armado:${armadoKey}`
+          };
+        }
+        if (canceladasDia.length) {
+          return {
+            estado: "cancelado", detalle: cancelaciones,
+            key: `cancelado:${canceladasDia.map((act) => act.id_actividad).sort().join("|")}`
           };
         }
         return { estado: "libre", detalle: "Disponible", key: "libre" };
@@ -1632,12 +1680,18 @@ function Calendario() {
     {
       name: "Acciones",
       button: true,
+      width: "142px",
       cell: (row) => (
         <div className="table-actions">
-          <button className="btn btn-warning btn-sm" onClick={() => handleEditarActividad(row)}>
+          <button type="button" className="btn btn-warning btn-sm" title="Editar actividad" aria-label="Editar actividad" disabled={cancelandoActividadId !== null} onClick={() => handleEditarActividad(row)}>
             <i className="fas fa-edit" />
           </button>
-          <button className="btn btn-danger btn-sm" onClick={() => handleEliminarActividad(row.id_actividad)}>
+          {!['finalizado', 'cancelado', 'cancelada', 'anulado', 'anulada'].includes(String(row.estado || '').trim().toLowerCase()) &&
+            <button type="button" className="btn btn-outline-danger btn-sm" title="Cancelar actividad" aria-label="Cancelar actividad"
+              disabled={cancelandoActividadId !== null} onClick={() => handleCancelarActividad(row)}>
+              <i className={`fas ${cancelandoActividadId === row.id_actividad ? 'fa-spinner fa-spin' : 'fa-ban'}`} aria-hidden="true" />
+            </button>}
+          <button type="button" className="btn btn-danger btn-sm" title="Eliminar actividad" aria-label="Eliminar actividad" disabled={cancelandoActividadId !== null} onClick={() => handleEliminarActividad(row.id_actividad)}>
             <i className="fas fa-trash-alt" />
           </button>
         </div>
@@ -2654,7 +2708,7 @@ function Calendario() {
                       <tr key={item.name}>
                         <td><strong>{item.name}</strong></td>
                         <td className="text-center">
-                          <span className={`badge ${item.estadoHoyClase}`}>{item.estadoHoyTexto}</span>
+                          <span className={`badge ${item.estadoHoyClase}`} title={item.cancelacionesHoy || undefined}>{item.estadoHoyTexto}</span>
                         </td>
                         <td className="text-center">
                           <span className="small text-muted">{item.proximoHito}</span>
@@ -2662,9 +2716,12 @@ function Calendario() {
                         <td className="text-center">
                           <div className="week-days-grid">
                             {(item.semanaDias || []).map((dia) => (
-                              <div key={`${item.name}-${dia.key}`} className={`week-day-card ${dia.tone || ""}`}>
+                              <div key={`${item.name}-${dia.key}`} className={`week-day-card ${dia.tone || ""}`} title={dia.cancelaciones || undefined}>
                                 <span className="week-day-name">{dia.dayLabel}</span>
                                 <span className="week-day-status">{dia.label}</span>
+                                {dia.cancelaciones && dia.estado !== "cancelado" && (
+                                  <small className="week-day-cancellation">{dia.cancelacionLabel}</small>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -2715,6 +2772,7 @@ function Calendario() {
               <div className="availability-legend">
                 <span><i className="fas fa-square text-info" /> Terreno</span>
                 <span><i className="fas fa-square text-warning" /> Armado</span>
+                <span><i className="fas fa-square text-danger" /> Cancelado</span>
                 <span className="pill bloqueo-tipo-vacaciones">Vacaciones</span>
                 <span className="pill bloqueo-tipo-licencia">Licencia</span>
                 <span className="pill bloqueo-tipo-permiso">Permiso</span>
@@ -2766,9 +2824,10 @@ function Calendario() {
                           <td
                             key={`cell-${row.tecnico}-${idx}`}
                             className={`text-center disp-cell ${segClass} ${cell.estado === "terreno" ? "disp-cell-terreno" : ""} ${cell.clienteTone || ""} ${diaMeta?.isSunday ? "disp-week-separator" : ""}`}
-                            title={cell.detalle || ""}
+                            title={[cell.detalle, cell.cancelaciones].filter(Boolean).join(" | ")}
                           >
                             <span className={`disp-dot disp-${cell.estado} ${cell.bloqueoTone || ""}`} />
+                            {cell.cancelaciones && <span className="disp-cancellation-marker" aria-label="Actividad cancelada" />}
                           </td>
                         );
                       })}
