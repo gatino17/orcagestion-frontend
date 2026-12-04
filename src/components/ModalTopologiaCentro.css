@@ -1,0 +1,62 @@
+.centro-topologia-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(8, 26, 45, .72);
+}
+
+.centro-topologia-modal {
+  width: min(1280px, 100%);
+  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 36px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #cbdfea;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, .3);
+}
+
+.centro-topologia-header,
+.centro-topologia-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px;
+}
+
+.centro-topologia-header {
+  background: linear-gradient(110deg, #e7f5ff, #f8fcff);
+  border-bottom: 1px solid #dce7f0;
+}
+
+.centro-topologia-header small {
+  font-size: 10px;
+  letter-spacing: .1em;
+  font-weight: 700;
+  color: #1263aa;
+}
+
+.centro-topologia-header h5 { margin: 4px 0 0; color: #244361; overflow-wrap: anywhere; }
+.centro-topologia-header button { flex-shrink: 0; font-size: 24px; line-height: 1; }
+.centro-topologia-body { min-height: 0; overflow: auto; padding: 18px; background: #f5f9fc; }
+.centro-topologia-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.centro-topologia-meta small { display: block; color: #64748b; }
+.centro-topologia-meta > span { color: #1263aa; background: #e3f1fc; border-radius: 20px; padding: 5px 12px; font-size: 12px; }
+.centro-topologia-status { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 240px; text-align: center; color: #244361; }
+.centro-topologia-status > i { font-size: 30px; color: #1263aa; }
+.centro-topologia-status p { margin: 0; }
+.centro-topologia-footer { justify-content: flex-end; border-top: 1px solid #dce7f0; }
+
+@media (max-width: 575px) {
+  .centro-topologia-overlay { padding: 6px; }
+  .centro-topologia-modal { max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); border-radius: 12px; }
+  .centro-topologia-header, .centro-topologia-footer, .centro-topologia-body { padding: 12px; }
+  .centro-topologia-header h5 { font-size: 17px; }
+}

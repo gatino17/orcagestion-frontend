@@ -14,6 +14,7 @@ import { resolverDocumentoInstalacion } from '../utils/documentosInstalacion';
 import { resolverDocumentoCentro } from '../utils/documentosCentro';
 import RespaldoLevantamientoArmado from '../components/RespaldoLevantamientoArmado';
 import VisorDocumentoCentro from '../components/VisorDocumentoCentro';
+import ModalTopologiaCentro from '../components/ModalTopologiaCentro';
 import useRespaldosArmadoCentro from '../hooks/useRespaldosArmadoCentro';
 
 const compararFecha = (campo) => (a, b) => {
@@ -36,11 +37,12 @@ const ConsultaCentro = () => {
   const [selectedCentro, setSelectedCentro] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [documentoVisor, setDocumentoVisor] = useState(null);
+  const [topologiaCentroId, setTopologiaCentroId] = useState(null);
   const [inventario, setInventario] = useState([]);
   const [rolUsuario, setRolUsuario] = useState('');
   const documentosInstalacion = useDocumentosInstalacionCentro(selectedCentro);
   const respaldosArmado = useRespaldosArmadoCentro(selectedCentro);
-  useEffect(() => { setDocumentoVisor(null); }, [selectedCliente, selectedCentro]);
+  useEffect(() => { setDocumentoVisor(null); setTopologiaCentroId(null); }, [selectedCliente, selectedCentro]);
 
   // Cargar rol del usuario desde el token
   useEffect(() => {
@@ -497,13 +499,20 @@ const ConsultaCentro = () => {
                 </button>
               )}
 
-              <button
-                className="btn btn-danger"
-                onClick={() => obtenerHistorialCentroPDF(selectedCentro)}
-              >
-                <i className="fas fa-file-pdf mr-2" />
-                PDF historial
-              </button>
+              <div className="consulta-actions-conexion">
+                <button
+                  className="btn btn-danger"
+                  onClick={() => obtenerHistorialCentroPDF(selectedCentro)}
+                >
+                  <i className="fas fa-file-pdf mr-2" />
+                  PDF historial
+                </button>
+                <button type="button" className="btn btn-outline-primary"
+                  onClick={() => setTopologiaCentroId(String(selectedCentro))}>
+                  <i className="fas fa-project-diagram mr-2" aria-hidden="true" />
+                  Ver conexi&oacute;n
+                </button>
+              </div>
             </div>
           </div>
 
@@ -522,6 +531,12 @@ const ConsultaCentro = () => {
                       <i className={section.icon} />
                     </span>
                     <h5>{section.title}</h5>
+                    {['mantenciones', 'soportes'].includes(section.key) && (
+                      <span className={`timeline-section-count timeline-section-count--${section.key}`}
+                        aria-label={`${section.title}: ${section.items.length} registros`}>
+                        {section.items.length}
+                      </span>
+                    )}
                     {section.key === 'levantamientos' && <button type="button" className="btn btn-sm btn-outline-info ml-auto"
                       disabled={respaldosArmado.estado === 'cargando'} onClick={respaldosArmado.recargar}>
                       <i className="fas fa-sync-alt mr-1" aria-hidden="true" />Actualizar respaldos
@@ -581,6 +596,11 @@ const ConsultaCentro = () => {
 
       {/* MODAL IPs */}
       {documentoVisor && <VisorDocumentoCentro documento={documentoVisor} onClose={() => setDocumentoVisor(null)} />}
+      {topologiaCentroId && topologiaCentroId === String(selectedCentro) && (
+        <ModalTopologiaCentro key={topologiaCentroId} centroId={topologiaCentroId}
+          nombreCentro={centroInfo?.nombre || centroSeleccionadoBasico?.nombre}
+          onClose={() => setTopologiaCentroId(null)} />
+      )}
       {showModal && (
         <div className="modal" style={{ display: 'block' }}>
           <div className="modal-dialog modal-dialog-scrollable">

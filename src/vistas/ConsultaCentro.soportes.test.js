@@ -60,6 +60,8 @@ test('ubica terreno en Mantenciones y remoto en Reportes sin duplicar eventos', 
   expect(within(secciones.soportes).getByText(remoto.solucion)).toBeInTheDocument();
   expect(within(secciones.soportes).queryByText(terreno.problema)).not.toBeInTheDocument();
   expect(screen.getByText('2 eventos')).toBeInTheDocument();
+  expect(within(secciones.mantenciones).getByLabelText('Mantenciones: 1 registros')).toHaveTextContent('1');
+  expect(within(secciones.soportes).getByLabelText('Reportes de soporte: 1 registros')).toHaveTextContent('1');
 });
 
 test('conserva mantenciones manuales con sus documentos y ordena ambos origenes por fecha', async () => {
@@ -77,6 +79,8 @@ test('conserva mantenciones manuales con sus documentos y ordena ambos origenes 
   expect(items[2]).toHaveTextContent('Mantencion posterior');
   expect(within(secciones.soportes).getByText('Sin registros')).toBeInTheDocument();
   expect(screen.getByText('3 eventos')).toBeInTheDocument();
+  expect(within(secciones.mantenciones).getByLabelText('Mantenciones: 3 registros')).toHaveTextContent('3');
+  expect(within(secciones.soportes).getByLabelText('Reportes de soporte: 0 registros')).toHaveTextContent('0');
 });
 
 test.each(['Terreno', ' TERRENO '])('reconoce el tipo %s sin depender de mayusculas o espacios', async (tipo) => {
@@ -100,6 +104,8 @@ test('un historial sin soportes mantiene las secciones vacias', async () => {
   expect(within(secciones.mantenciones).getByText('Sin registros')).toBeInTheDocument();
   expect(within(secciones.soportes).getByText('Sin registros')).toBeInTheDocument();
   expect(screen.getByText('0 eventos')).toBeInTheDocument();
+  expect(within(secciones.mantenciones).getByLabelText('Mantenciones: 0 registros')).toHaveTextContent('0');
+  expect(within(secciones.soportes).getByLabelText('Reportes de soporte: 0 registros')).toHaveTextContent('0');
 });
 
 test('usa la intervencion agrupada del backend sin volver a contar su documento', async () => {
@@ -118,4 +124,23 @@ test('usa la intervencion agrupada del backend sin volver a contar su documento'
   expect(screen.getByText('1 eventos')).toBeInTheDocument();
   expect(screen.queryByText('Falta documento')).not.toBeInTheDocument();
   expect(screen.getByText(terreno.problema)).toBeInTheDocument();
+  expect(screen.getByLabelText('Mantenciones: 1 registros')).toHaveTextContent('1');
+  expect(screen.getByLabelText('Reportes de soporte: 0 registros')).toHaveTextContent('0');
+});
+
+test('los contadores se actualizan al cambiar de centro', async () => {
+  obtenerCentrosPorCliente.mockImplementation((id, ok) => ok([
+    { id_centro: 21, nombre: 'Isla Colorada' }, { id_centro: 24, nombre: 'Chidhuapi' },
+  ]));
+  const secciones = await mostrarHistorial([remoto, terreno]);
+  expect(within(secciones.mantenciones).getByLabelText('Mantenciones: 1 registros')).toHaveTextContent('1');
+  obtenerHistorialCentro.mockImplementation((id, ok) => ok({
+    centro: { id_centro: Number(id), nombre: 'Chidhuapi' },
+    historial: { soportes: [{ ...remoto, id_soporte: 3 }, { ...remoto, id_soporte: 4 }], mantenciones: [] },
+    inventario: [], equipos_ip: [],
+  }));
+  fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '24' } });
+  expect(await screen.findByLabelText('Mantenciones: 0 registros')).toHaveTextContent('0');
+  expect(screen.getByLabelText('Reportes de soporte: 2 registros')).toHaveTextContent('2');
+  expect(screen.queryByLabelText('Mantenciones: 1 registros')).not.toBeInTheDocument();
 });

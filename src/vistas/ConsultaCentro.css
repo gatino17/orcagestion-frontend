@@ -343,6 +343,12 @@
     margin-top: 1rem;
 }
 
+.consulta-actions-conexion {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
 /* --- TIMELINE --- */
 
 .consulta-timeline {
@@ -387,6 +393,22 @@
     gap: 0.65rem;
     margin-bottom: 0.65rem;
 }
+
+.timeline-section-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 28px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.timeline-section-count--mantenciones { background: #ffedd5; color: #9a3412; }
+.timeline-section-count--soportes { background: #dbeafe; color: #1d4ed8; }
 
 .timeline-badge {
     width: 36px;
