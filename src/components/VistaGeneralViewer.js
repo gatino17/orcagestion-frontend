@@ -284,7 +284,11 @@ const VistaGeneralViewer = ({ plantilla, fallaActiva = null }) => {
           <div
             className={`general-viewer-marker ${marcador.id === marcadorFallaId ? "is-fault" : ""}`}
             key={marcador.id}
-            style={{ left: `${marcador.x}%`, top: `${marcador.y}%` }}
+            style={{
+              left: `${marcador.x}%`, top: `${marcador.y}%`,
+              "--marker-color": marcador.color || "#ef4444",
+              "--marker-halo": colorConOpacidad(marcador.color || "#ef4444", 0.24),
+            }}
             title={marcador.nombre}
           >
             <i className={ICONOS[marcador.tipo] || ICONOS.otro} />

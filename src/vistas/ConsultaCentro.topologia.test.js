@@ -16,14 +16,14 @@ const plantilla = {
   imagen_general: '/api/uploads/diagramas/ponton.png',
   vista_general_json: JSON.stringify({
     marcadores: [
-      { id: 'logico-router', nombre: 'Ubicacion router', tipo: 'router', x: 25, y: 50 },
-      { id: 'logico-camara', nombre: 'Ubicacion camara', tipo: 'camara', x: 75, y: 50 }
+      { id: 'logico-router', nombre: 'Ubicacion router', tipo: 'router', x: 25, y: 50, color: '#16a34a' },
+      { id: 'logico-camara', nombre: 'Ubicacion camara', tipo: 'camara', x: 75, y: 50, color: '#f97316' }
     ], zonas: [{ id: 'cubierta', nombre: 'Cubierta principal', x: 5, y: 5, ancho: 90, alto: 90 }]
   }),
   nombre: 'Red del ponton', diagrama_logico_json: JSON.stringify({
     nodos: [
-      { id: 'router', nombre: 'Router principal', tipo: 'router', x: 25, y: 50 },
-      { id: 'camara', nombre: 'Camara bodega', tipo: 'camara', x: 75, y: 50 }
+      { id: 'router', nombre: 'Router principal', tipo: 'router', x: 25, y: 50, color: '#16a34a' },
+      { id: 'camara', nombre: 'Camara bodega', tipo: 'camara', x: 75, y: 50, color: '#f97316' }
     ], conexiones: [{ id: 'enlace', origen: 'router', destino: 'camara' }], grupos: []
   })
 };
@@ -81,6 +81,8 @@ test('abre la conexion en un modal de solo lectura sin abrir otra pestana', asyn
   expect(within(dialogo).getByText('Ubicacion camara')).toBeInTheDocument();
   expect(within(dialogo).getByText('Cubierta principal')).toBeInTheDocument();
   expect(dialogo.querySelectorAll('.general-viewer-connections path')).toHaveLength(1);
+  expect(within(dialogo).getByTitle('Ubicacion router').style.getPropertyValue('--marker-color')).toBe('#16a34a');
+  expect(within(dialogo).getByTitle('Ubicacion camara').style.getPropertyValue('--marker-color')).toBe('#f97316');
   expect(within(dialogo).getByRole('tab', { name: 'Vista general del pont\u00f3n' })).toHaveAttribute('aria-selected', 'true');
   expect(within(dialogo).getByRole('tab', { name: 'Topolog\u00eda' })).toHaveAttribute('aria-selected', 'false');
   expect(within(dialogo).getByText('Solo lectura')).toBeInTheDocument();
@@ -197,6 +199,8 @@ test('permite alternar entre el ponton y la topologia usando la misma plantilla'
   expect(within(dialogo).getByRole('tabpanel', { name: 'Topolog\u00eda' })).toHaveTextContent('Router principal');
   expect(within(dialogo).getByText('Camara bodega')).toBeInTheDocument();
   expect(dialogo.querySelectorAll('.diagram-viewer-connections path')).toHaveLength(2);
+  expect(within(dialogo).getByText('Router principal').closest('.diagram-viewer-node').style.getPropertyValue('--diagram-color')).toBe('#16a34a');
+  expect(within(dialogo).getByText('Camara bodega').closest('.diagram-viewer-node').style.getPropertyValue('--diagram-color')).toBe('#f97316');
   expect(within(dialogo).queryByRole('img')).not.toBeInTheDocument();
   expect(topologia).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(general);
@@ -238,14 +242,19 @@ test('el plano mantiene los accesos a zoom de 200 y 400 y permite volver a la vi
   const lienzo = dialogo.querySelector('.general-viewer-canvas');
   const desplazamiento = dialogo.querySelector('.general-viewer-scroll');
   desplazamiento.scrollTo = jest.fn();
+  const colorRouter = () => within(dialogo).getByTitle('Ubicacion router').style.getPropertyValue('--marker-color');
+  expect(colorRouter()).toBe('#16a34a');
   fireEvent.click(within(dialogo).getByRole('button', { name: '200%' }));
   expect(lienzo).toHaveStyle({ width: '200%' });
+  expect(colorRouter()).toBe('#16a34a');
   await waitFor(() => expect(desplazamiento.scrollTo).toHaveBeenCalledTimes(1));
   fireEvent.click(within(dialogo).getByRole('button', { name: '400%' }));
   expect(lienzo).toHaveStyle({ width: '400%' });
+  expect(colorRouter()).toBe('#16a34a');
   await waitFor(() => expect(desplazamiento.scrollTo).toHaveBeenCalledTimes(2));
   fireEvent.click(within(dialogo).getByRole('button', { name: 'Ver plano completo' }));
   expect(lienzo).toHaveStyle({ width: '100%' });
+  expect(colorRouter()).toBe('#16a34a');
   await waitFor(() => expect(desplazamiento.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'smooth' }));
 });
 
