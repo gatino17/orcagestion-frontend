@@ -509,8 +509,8 @@ const ConsultaCentro = () => {
                 </button>
                 <button type="button" className="btn btn-outline-primary"
                   onClick={() => setTopologiaCentroId(String(selectedCentro))}>
-                  <i className="fas fa-project-diagram mr-2" aria-hidden="true" />
-                  Ver conexi&oacute;n
+                  <i className="fas fa-ship mr-2" aria-hidden="true" />
+                  Diagrama pont&oacute;n
                 </button>
               </div>
             </div>

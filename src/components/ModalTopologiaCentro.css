@@ -49,6 +49,35 @@
 .centro-topologia-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
 .centro-topologia-meta small { display: block; color: #64748b; }
 .centro-topologia-meta > span { color: #1263aa; background: #e3f1fc; border-radius: 20px; padding: 5px 12px; font-size: 12px; }
+.centro-topologia-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 16px;
+  border: 1px solid #d5e5f0;
+  border-radius: 12px;
+  background: #eaf2f8;
+}
+.centro-topologia-tabs button {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #4b6479;
+  font-size: 13px;
+  font-weight: 700;
+}
+.centro-topologia-tabs button[aria-selected="true"] {
+  background: #fff;
+  border-color: #d5e5f0;
+  color: #1263aa;
+  box-shadow: 0 2px 6px rgba(15, 65, 100, .08);
+}
+.centro-topologia-tabs button:focus-visible { outline: 2px solid #1263aa; outline-offset: 2px; }
+.centro-topologia-modal .general-viewer-toolbar,
+.centro-topologia-modal .general-viewer-toolbar > div { flex-wrap: wrap; }
 .centro-topologia-status { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 240px; text-align: center; color: #244361; }
 .centro-topologia-status > i { font-size: 30px; color: #1263aa; }
 .centro-topologia-status p { margin: 0; }
@@ -59,4 +88,5 @@
   .centro-topologia-modal { max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); border-radius: 12px; }
   .centro-topologia-header, .centro-topologia-footer, .centro-topologia-body { padding: 12px; }
   .centro-topologia-header h5 { font-size: 17px; }
+  .centro-topologia-tabs button { padding: 9px 6px; font-size: 12px; }
 }
