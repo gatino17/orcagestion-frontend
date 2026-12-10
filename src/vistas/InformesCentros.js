@@ -27,6 +27,8 @@ import {
     eliminarLevantamientoTerreno
 } from "../api";
 import "./InformesCentros.css";
+import { renderBocaConexionPDF } from '../utils/bocaConexion';
+import { renderTrabajoPendientePDF } from '../utils/trabajoPendiente';
 
 const SUBCATEGORIAS = [
     { value: "acta_entrega", label: "Actas de entrega" },
@@ -2922,6 +2924,8 @@ function InformesCentros() {
           <div class="field"><b>Hertz</b>${esc(permiso.hertz || "-")}</div>
         </div>
 
+        ${renderBocaConexionPDF(permiso)}
+
         <div class="sec-title">Sellos</div>
         <div class="grid">
           <div class="field wide"><b>Detalle</b>${sellosHtml}</div>
@@ -2933,6 +2937,7 @@ function InformesCentros() {
         <div class="grid">
           <div class="field wide"><b>Descripcion del trabajo</b>${esc(permiso.descripcion_trabajo || "-")}</div>
         </div>
+        ${renderTrabajoPendientePDF(permiso)}
 
         ${
           incluirResponsabilidad
@@ -4070,7 +4075,13 @@ function InformesCentros() {
                                                                 <td>{permiso.tecnico_1 || "-"}</td>
                                                                 <td>{permiso.tecnico_2 || "-"}</td>
                                                                 <td>{permiso.recepciona_nombre || "-"}</td>
-                                                                <td className="equipos-col">{permiso.descripcion_trabajo || "-"}</td>
+                                                                <td className="equipos-col">
+                                                                    {permiso.descripcion_trabajo || "-"}
+                                                                    {!!permiso.trabajo_pendiente?.trim() && <div className="informes-trabajo-pendiente">
+                                                                        <strong><i className="fas fa-exclamation-circle mr-1" />Con pendientes</strong>
+                                                                        <div>{permiso.trabajo_pendiente}</div>
+                                                                    </div>}
+                                                                </td>
                                                                 <td className="acciones-col">
                                                                     {subcategoria === "intervencion" ? (
                                                                         <>
@@ -4172,6 +4183,10 @@ function InformesCentros() {
                                                                                     <div><small>Fase / Neutro</small><strong>{formatMeasureWithUnit(permiso.medicion_fase_neutro, "V")}</strong></div>
                                                                                     <div><small>Neutro / Tierra</small><strong>{formatMeasureWithUnit(permiso.medicion_neutro_tierra, "V")}</strong></div>
                                                                                     <div><small>Hertz</small><strong>{formatMeasureWithUnit(permiso.hertz, "Hz")}</strong></div>
+                                                                                    {(permiso.boca_conexion_numero || permiso.boca_conexion_nombre) && <>
+                                                                                        <div><small>Boca de conexion</small><strong>{permiso.boca_conexion_numero || '-'}</strong></div>
+                                                                                        <div><small>Nombre del router o switch</small><strong>{permiso.boca_conexion_nombre || '-'}</strong></div>
+                                                                                    </>}
                                                                                 </div>
                                                                             ) : null}
                                                                         </div>

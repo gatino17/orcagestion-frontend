@@ -1,0 +1,88 @@
+.bodega-asignacion-overlay {
+  --asignacion-tinta: #18334a;
+  --asignacion-borde: #dce6ef;
+  --asignacion-verde: #08785a;
+  --asignacion-naranjo: #a75205;
+  --asignacion-azul: #1761a5;
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  background: rgba(15, 29, 46, .36);
+}
+.bodega-asignacion-modal {
+  width: min(960px, 100%);
+  max-height: calc(100dvh - 44px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--asignacion-tinta);
+  background: #fff;
+  border: 1px solid var(--asignacion-borde);
+  border-radius: 20px;
+  box-shadow: 0 24px 80px rgba(15, 29, 46, .25);
+}
+.bodega-asignacion-header { display: flex; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--asignacion-borde); background: linear-gradient(115deg, #eef6ff, #f7fafc); }
+.bodega-asignacion-header h5 { margin: 0; font-size: 1.17rem; font-weight: 700; color: #17538a; }
+.bodega-asignacion-header p { margin: 4px 0 0; font-size: .82rem; color: #63798f; }
+.bodega-asignacion-header-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 13px; color: #1665ab; background: #dceeff; }
+.bodega-asignacion-cerrar { margin-left: auto; border: 0; background: transparent; color: #61768b; font-size: 1.7rem; line-height: 1; padding: 8px; }
+.bodega-asignacion-contenido { padding: 20px 24px; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(250px, 1fr); gap: 20px; overflow-y: auto; min-height: 0; }
+.bodega-asignacion-alerta { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
+.bodega-asignacion-catalogo, .bodega-asignacion-destino { min-width: 0; }
+.bodega-asignacion-label, .bodega-asignacion-destino label { display: block; font-size: .8rem; font-weight: 700; margin-bottom: 7px; }
+.bodega-asignacion-buscador { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid #b8cfe4; border-radius: 10px; background: #fff; color: #6788a4; }
+.bodega-asignacion-buscador:focus-within { outline: 3px solid #e2f1ff; border-color: #2984cf; }
+.bodega-asignacion-buscador input { border: 0; outline: 0; background: transparent; min-width: 0; flex: 1; padding: 12px 0; font-size: .88rem; color: var(--asignacion-tinta); }
+.bodega-asignacion-buscador button { border: 0; background: transparent; padding: 5px; color: #61768b; font-size: 1.2rem; }
+.bodega-asignacion-filtros { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 0 6px; }
+.bodega-asignacion-filtro { display: flex; align-items: center; gap: 5px; border: 1px solid var(--asignacion-borde); padding: 6px 8px; font-size: .72rem; border-radius: 8px; background: #fff; color: #5a6f83; font-weight: 600; }
+.bodega-asignacion-filtro span { background: rgba(23, 61, 94, .07); border-radius: 5px; padding: 0 5px; }
+.bodega-asignacion-filtro[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; background: #f1f7fc; }
+.bodega-asignacion-filtro.estado-listo { color: var(--asignacion-verde); }
+.bodega-asignacion-filtro.estado-en_revision { color: var(--asignacion-naranjo); }
+.bodega-asignacion-filtro.estado-por_entregar { color: var(--asignacion-azul); }
+.bodega-asignacion-resultados { font-size: .73rem; color: #6f8397; padding: 5px 0 9px; }
+.bodega-asignacion-lista { max-height: 353px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px; }
+.bodega-asignacion-equipo { text-align: left; width: 100%; border: 1px solid var(--asignacion-borde); border-left: 3px solid #bdcbd8; border-radius: 10px; background: #fff; padding: 11px 12px; color: var(--asignacion-tinta); }
+.bodega-asignacion-equipo:disabled { opacity: 1; cursor: not-allowed; }
+.bodega-asignacion-equipo.estado-listo { border-left-color: #15a77c; }
+.bodega-asignacion-equipo.estado-en_revision { border-left-color: #e89625; background: #fffcf6; }
+.bodega-asignacion-equipo.estado-por_entregar { border-left-color: #448fcf; background: #f7fbff; }
+.bodega-asignacion-equipo.estado-no_disponible { border-left-color: #d96b71; background: #fffafa; }
+.bodega-asignacion-equipo:not(:disabled):hover { background: #f1fbf6; border-color: #72c4a7; }
+.bodega-asignacion-equipo.seleccionado { background: #eefaf4; border-color: #11996e; box-shadow: 0 0 0 1px #11996e; }
+.bodega-asignacion-equipo-top { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+.bodega-asignacion-equipo-top strong { font-size: .9rem; overflow-wrap: anywhere; }
+.bodega-asignacion-estado { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 3px 6px; font-size: .65rem; font-weight: 700; flex-shrink: 0; }
+.bodega-asignacion-estado.estado-listo { background: #def5e9; color: var(--asignacion-verde); }
+.bodega-asignacion-estado.estado-en_revision { background: #fff0d2; color: var(--asignacion-naranjo); }
+.bodega-asignacion-estado.estado-por_entregar { background: #e4f0fc; color: var(--asignacion-azul); }
+.bodega-asignacion-estado.estado-no_disponible { background: #fbe9eb; color: #ac3445; }
+.bodega-asignacion-identidad { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .75rem; padding: 5px 0; color: #61788c; overflow-wrap: anywhere; }
+.bodega-asignacion-identidad b { font-weight: 500; color: #344e64; }
+.bodega-asignacion-equipo small { display: block; color: #6a7c8d; font-size: .7rem; line-height: 1.4; }
+.bodega-asignacion-seleccion { display: flex; flex-direction: column; gap: 5px; border: 1px dashed #c5d5e2; padding: 15px; border-radius: 12px; margin-bottom: 20px; background: #f8fafc; font-size: .85rem; }
+.bodega-asignacion-seleccion .bodega-asignacion-label { color: #687f92; margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; }
+.bodega-asignacion-seleccion.con-equipo { border-style: solid; border-color: #b4dfcc; background: linear-gradient(135deg, #f0fbf5, #fff); }
+.bodega-asignacion-seleccion.con-equipo small { color: var(--asignacion-verde); }
+.bodega-asignacion-destino .form-control { border-radius: 9px; border-color: #c9d9e7; font-size: .85rem; }
+.bodega-asignacion-ayuda { font-size: .75rem; line-height: 1.6; color: #6c8193; padding: 12px 0 0; border-top: 1px solid #e8eef3; margin: 0; }
+.bodega-asignacion-paginacion { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; font-size: .75rem; color: #62788d; }
+.bodega-asignacion-vacio { min-height: 175px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 9px; color: #6b8296; text-align: center; font-size: .83rem; background: #f8fafc; border-radius: 10px; }
+.bodega-asignacion-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 15px 24px; border-top: 1px solid var(--asignacion-borde); background: #f8fafc; }
+.bodega-asignacion-overlay button:focus-visible { outline: 3px solid #71b0eb; outline-offset: 2px; }
+@media (max-width: 700px) {
+  .bodega-asignacion-overlay { padding: 10px; }
+  .bodega-asignacion-modal { max-height: calc(100dvh - 20px); border-radius: 15px; }
+  .bodega-asignacion-header { padding: 15px; }
+  .bodega-asignacion-header h5 { font-size: 1rem; }
+  .bodega-asignacion-contenido { padding: 15px; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .bodega-asignacion-lista { max-height: 285px; }
+  .bodega-asignacion-estado { max-width: 130px; flex-shrink: 1; }
+  .bodega-asignacion-footer { padding: 12px 15px; }
+  .bodega-asignacion-footer .btn { font-size: .85rem; }
+}

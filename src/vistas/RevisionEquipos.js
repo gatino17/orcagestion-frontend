@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jwtDecode } from "jwt-decode";
+import { useSearchParams } from 'react-router-dom';
+import RevisionEquiposNav from '../components/RevisionEquiposNav';
+import RevisionEquiposDisponibles from '../components/RevisionEquiposDisponibles';
+import { obtenerDisponiblesRevision, obtenerEntregasRevisionEnBodega, ordenListaParaEntrega } from '../utils/revisionDisponibles';
 import {
   actualizarOrdenRevisionEquipos,
   devolverOperativosRevisionABodega,
@@ -13,6 +17,14 @@ const AREAS = [
   { value: "pc", label: "PC" },
   { value: "energia", label: "Energia" },
 ];
+
+const normalizarBusqueda = (valor) => String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const fechaEnRango = (valor, rango) => {
+  if (!rango.inicio && !rango.fin) return true;
+  const fecha = valor ? new Date(valor) : null;
+  if (!fecha || Number.isNaN(fecha.getTime())) return false;
+  return (!rango.inicio || fecha >= rango.inicio) && (!rango.fin || fecha <= rango.fin);
+};
 
 const ESTADOS = [
   { value: "", label: "Todos" },
@@ -239,6 +251,8 @@ function serializeChecklistItems(items = [], templateId = "checklist1") {
 
 function formatDate(value) {
   if (!value) return "-";
+  const soloFecha = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (soloFecha) return `${soloFecha[3]}/${soloFecha[2]}/${soloFecha[1]}`;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "-";
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
@@ -352,44 +366,96 @@ function getResumenEstadoClass(resumen) {
 }
 
 export default function RevisionEquipos() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const ordenSolicitada = searchParams.get('orden');
+  const vistaSolicitada = searchParams.get('vista');
+  const tabEstado = ['disponibles', 'historial'].includes(vistaSolicitada) ? vistaSolicitada : 'activas';
+  const cambiarVista = (vista) => {
+    setFiltroEstado('');
+    setFiltroEstadoEquipo('');
+    setSearchParams((prev) => {
+      const siguiente = new URLSearchParams(prev);
+      siguiente.delete('orden');
+      if (vista === 'activas') siguiente.delete('vista');
+      else siguiente.set('vista', vista);
+      return siguiente;
+    });
+  };
   const [ordenes, setOrdenes] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [errorBandeja, setErrorBandeja] = useState('');
+  const [entregaEnCurso, setEntregaEnCurso] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [filtroArea, setFiltroArea] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroEstadoEquipo, setFiltroEstadoEquipo] = useState("");
-  const [filtroPeriodo, setFiltroPeriodo] = useState("mes-actual");
+  const [filtroPeriodo, setFiltroPeriodo] = useState("todos");
   const [fechaInicioPersonalizada, setFechaInicioPersonalizada] = useState("");
   const [fechaFinPersonalizada, setFechaFinPersonalizada] = useState("");
   const [filtroTexto, setFiltroTexto] = useState("");
-  const [tabEstado, setTabEstado] = useState("activas");
   const [verMasRecientes, setVerMasRecientes] = useState(false);
   const [verMasFallas, setVerMasFallas] = useState(false);
   const [paginaBandeja, setPaginaBandeja] = useState(1);
+  const [ordenesPorPagina, setOrdenesPorPagina] = useState(10);
   const [rolUsuario, setRolUsuario] = useState("");
 
   const [ordenDetalle, setOrdenDetalle] = useState(null);
+  const [modoDetalle, setModoDetalle] = useState('ver');
   const [showDetalle, setShowDetalle] = useState(false);
+  const cargaEnCurso = useRef(false);
+  const refrescoSuspendido = useRef(false);
+  refrescoSuspendido.current = showDetalle || guardando || entregaEnCurso;
 
-  const cargarBandeja = async () => {
+  useEffect(() => {
+    if (!/^[1-9][0-9]*$/.test(ordenSolicitada || '')) return;
+    let activo = true;
+    obtenerOrdenRevisionEquipos(Number(ordenSolicitada)).then((row) => {
+      if (!activo || !row) return;
+      const checklistBuilt = buildChecklistDefault(row.checklist_items || [], null, row.area || '');
+      setOrdenDetalle({ ...row, checklist_template: checklistBuilt.templateId, checklist_items: checklistBuilt.items,
+        detalles: (row.detalles || []).map((detalle) => ({ ...detalle, resultado: normalizeResultado(detalle.resultado) })) });
+      setModoDetalle('ver');
+      setShowDetalle(true);
+    }).catch(() => { if (activo) alert('No se pudo abrir la orden solicitada.'); });
+    return () => { activo = false; };
+  }, [ordenSolicitada]);
+
+  const cargarBandeja = useCallback(async () => {
+    if (cargaEnCurso.current) return;
+    cargaEnCurso.current = true;
     setLoading(true);
+    setErrorBandeja('');
     try {
-      const rows = await obtenerOrdenesRevisionEquipos({
-        area: filtroArea || undefined,
-        estado: filtroEstado || undefined,
-      });
-      setOrdenes(Array.isArray(rows) ? rows : []);
+      // Load every order so the latest review of an asset determines availability.
+      const rows = await obtenerOrdenesRevisionEquipos();
+      const nuevas = Array.isArray(rows) ? rows : [];
+      setOrdenes((actuales) => JSON.stringify(actuales) === JSON.stringify(nuevas) ? actuales : nuevas);
     } catch (error) {
-      setOrdenes([]);
-      alert("No se pudo cargar la bandeja de revision.");
+      setErrorBandeja('No se pudieron actualizar los equipos. Se reintentara automaticamente antes de permitir otra entrega.');
     } finally {
+      cargaEnCurso.current = false;
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     cargarBandeja();
-  }, [filtroArea, filtroEstado]);
+  }, [cargarBandeja]);
+
+  useEffect(() => {
+    const actualizar = () => {
+      if (document.visibilityState === 'hidden' || refrescoSuspendido.current) return;
+      cargarBandeja();
+    };
+    const intervalo = window.setInterval(actualizar, 30000);
+    window.addEventListener('focus', actualizar);
+    document.addEventListener('visibilitychange', actualizar);
+    return () => {
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', actualizar);
+      document.removeEventListener('visibilitychange', actualizar);
+    };
+  }, [cargarBandeja]);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -402,7 +468,7 @@ export default function RevisionEquipos() {
     }
   }, []);
 
-  const abrirDetalle = async (idOrden) => {
+  const abrirDetalle = async (idOrden, modo = 'ver') => {
     try {
       const row = await obtenerOrdenRevisionEquipos(idOrden);
       const checklistBuilt = buildChecklistDefault(row?.checklist_items || [], null, row?.area || "");
@@ -419,6 +485,7 @@ export default function RevisionEquipos() {
             }
           : null
       );
+      setModoDetalle(modo === 'editar' ? 'editar' : 'ver');
       setShowDetalle(true);
     } catch {
       alert("No se pudo abrir la orden.");
@@ -426,6 +493,7 @@ export default function RevisionEquipos() {
   };
 
   const actualizarDetalle = (idDetalle, patch) => {
+    if (detalleSoloLectura || guardando) return;
     setOrdenDetalle((prev) => {
       if (!prev) return prev;
       const resultadoSeleccionado = normalizeResultado(patch?.resultado);
@@ -440,6 +508,7 @@ export default function RevisionEquipos() {
   };
 
   const actualizarChecklist = (itemKey, patch) => {
+    if (detalleSoloLectura || guardando) return;
     setOrdenDetalle((prev) => {
       if (!prev) return prev;
       return {
@@ -452,6 +521,7 @@ export default function RevisionEquipos() {
   };
 
   const cambiarChecklistTemplate = (templateId) => {
+    if (detalleSoloLectura || guardando) return;
     setOrdenDetalle((prev) => {
       if (!prev) return prev;
       const built = buildChecklistDefault([], templateId);
@@ -464,7 +534,7 @@ export default function RevisionEquipos() {
   };
 
   const guardarDiagnostico = async () => {
-    if (!ordenDetalle?.id_revision_orden) return;
+    if (!ordenDetalle?.id_revision_orden || detalleSoloLectura || guardando) return;
     setGuardando(true);
     try {
       const payload = {
@@ -500,60 +570,34 @@ export default function RevisionEquipos() {
     }
   };
 
-  const resumen = useMemo(() => {
-    const base = { pendiente: 0, en_revision: 0, diagnosticado: 0, cerrado: 0 };
-    (ordenes || []).forEach((o) => {
-      const k = String(o?.estado || "").toLowerCase();
-      if (Object.prototype.hasOwnProperty.call(base, k)) base[k] += 1;
-    });
-    return base;
-  }, [ordenes]);
-
-  const resumenAvanzado = useMemo(() => {
-    const base = {
-      devueltos7d: 0,
-      fallaCritica: 0,
-    };
-    const limite = new Date();
-    limite.setDate(limite.getDate() - 7);
-    (ordenes || []).forEach((o) => {
-      (o.detalles || []).forEach((d) => {
-        if (d?.disponible_bodega && d?.fecha_disponible_bodega) {
-          const fd = new Date(d.fecha_disponible_bodega);
-          if (!Number.isNaN(fd.getTime()) && fd >= limite) base.devueltos7d += 1;
-        }
-        const r = normalizeResultado(d?.resultado);
-        if (r === "no_operativo" || r === "requiere_repuesto") base.fallaCritica += 1;
-      });
-    });
-    return base;
-  }, [ordenes]);
+  const disponibles = useMemo(() => obtenerDisponiblesRevision(ordenes), [ordenes]);
+  const ordenesDepartamento = useMemo(() => ordenes.filter((o) => !filtroArea || o.area === filtroArea), [ordenes, filtroArea]);
+  const cantidadesVistas = useMemo(() => ({
+    activas: ordenesDepartamento.filter((o) => !esOrdenHistorica(o) && !ordenListaParaEntrega(o)).length,
+    disponibles: disponibles.filter(({ orden }) => !filtroArea || orden.area === filtroArea).length,
+    historial: ordenesDepartamento.filter(esOrdenHistorica).length,
+  }), [ordenesDepartamento, disponibles, filtroArea]);
 
   const recientesDevueltos = useMemo(() => {
-    const rows = [];
-    (ordenes || []).forEach((o) => {
-      (o.detalles || [])
-        .filter((d) => !!d?.disponible_bodega)
-        .forEach((d) => {
-          rows.push({
-            id: `${o.id_revision_orden}-${d.id_revision_detalle}`,
-            orden: o.id_revision_orden,
-            centro: o.centro?.nombre || "-",
-            cliente: o.cliente?.nombre || "-",
-            equipo: d.equipo_nombre || "-",
-            serie: d.numero_serie || "-",
-            fecha: d.fecha_disponible_bodega || d.updated_at || o.fecha_asignacion,
-          });
-        });
-    });
+    const rows = obtenerEntregasRevisionEnBodega(ordenes)
+      .filter(({ orden }) => !filtroArea || orden.area === filtroArea)
+      .map(({ id, orden: o, detalle: d }) => ({
+        id,
+        orden: o.id_revision_orden,
+        centro: o.centro?.nombre || '-',
+        cliente: o.cliente?.nombre || '-',
+        equipo: d.equipo_nombre || '-',
+        serie: d.numero_serie || '-',
+        fecha: d.fecha_disponible_bodega || d.updated_at || o.fecha_asignacion,
+      }));
     const ordenados = rows
       .sort((a, b) => new Date(b.fecha || 0).getTime() - new Date(a.fecha || 0).getTime())
-    return verMasRecientes ? ordenados : ordenados.slice(0, 10);
-  }, [ordenes, verMasRecientes]);
+    return ordenados;
+  }, [ordenes, filtroArea]);
 
   const equiposConFalla = useMemo(() => {
     const rows = [];
-    (ordenes || []).forEach((o) => {
+    ordenesDepartamento.forEach((o) => {
       (o.detalles || []).forEach((d) => {
         if (d?.disponible_bodega) return;
         const r = normalizeResultado(d?.resultado);
@@ -573,8 +617,8 @@ export default function RevisionEquipos() {
     });
     const ordenados = rows
       .sort((a, b) => new Date(b.fecha || 0).getTime() - new Date(a.fecha || 0).getTime())
-    return verMasFallas ? ordenados : ordenados.slice(0, 10);
-  }, [ordenes, verMasFallas]);
+    return ordenados;
+  }, [ordenesDepartamento]);
 
   const rangoFechas = useMemo(() => {
     const hoy = new Date();
@@ -618,44 +662,46 @@ export default function RevisionEquipos() {
     }
   }, [filtroPeriodo, fechaInicioPersonalizada, fechaFinPersonalizada]);
 
+  const rangoInvalido = filtroPeriodo === 'personalizado' && !!fechaInicioPersonalizada && !!fechaFinPersonalizada && fechaInicioPersonalizada > fechaFinPersonalizada;
+  const disponiblesFiltrados = useMemo(() => disponibles.filter(({ orden, detalle }) => {
+    if (rangoInvalido || (filtroArea && orden.area !== filtroArea)) return false;
+    if (!fechaEnRango(orden.fecha_cierre || detalle.updated_at || orden.fecha_asignacion, rangoFechas)) return false;
+    return normalizarBusqueda([orden.id_revision_orden, orden.area, orden.asignado_nombre, orden.centro?.nombre,
+      orden.cliente?.nombre, detalle.equipo_nombre, detalle.numero_serie, detalle.codigo, detalle.diagnostico].join(' ')).includes(normalizarBusqueda(filtroTexto));
+  }), [disponibles, filtroArea, filtroTexto, rangoFechas, rangoInvalido]);
+
   const ordenesFiltradas = useMemo(() => {
-    const q = String(filtroTexto || "").trim().toLowerCase();
-    return (ordenes || []).filter((o) => {
+    const q = normalizarBusqueda(filtroTexto);
+    return ordenesDepartamento.filter((o) => {
+      if (rangoInvalido) return false;
       const estado = String(o?.estado || "").toLowerCase();
       const historica = esOrdenHistorica(o);
       if (tabEstado === "activas" && historica) return false;
+      if (tabEstado !== 'historial' && ordenListaParaEntrega(o)) return false;
       if (tabEstado === "historial" && !historica) return false;
-      if (!["activas", "historial", "todos"].includes(tabEstado) && estado !== tabEstado) return false;
+      if (filtroEstado && estado !== filtroEstado) return false;
       const estadoEquipo = getResumenEstadoEquipo(o);
       if (filtroEstadoEquipo && estadoEquipo !== filtroEstadoEquipo) return false;
 
-      const fechaBase = o?.fecha_asignacion ? new Date(o.fecha_asignacion) : null;
-      if (fechaBase && !Number.isNaN(fechaBase.getTime())) {
-        if (rangoFechas.inicio && fechaBase < rangoFechas.inicio) return false;
-        if (rangoFechas.fin && fechaBase > rangoFechas.fin) return false;
-      }
+      if (!fechaEnRango(tabEstado === 'historial' ? getFechaDevolucionOrden(o) : o.fecha_asignacion, rangoFechas)) return false;
       if (!q) return true;
       const detalles = Array.isArray(o?.detalles) ? o.detalles : [];
-      return [
+      return normalizarBusqueda([
         `#${o?.id_revision_orden || ""}`,
         o?.centro?.nombre || "",
         o?.cliente?.nombre || "",
         o?.area || "",
         o?.asignado_nombre || "",
         ...detalles.map((d) => `${d?.equipo_nombre || ""} ${d?.numero_serie || ""} ${d?.codigo || ""}`),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
+      ].join(" ")).includes(q);
     });
-  }, [ordenes, tabEstado, filtroTexto, filtroEstadoEquipo, rangoFechas]);
+  }, [ordenesDepartamento, tabEstado, filtroTexto, filtroEstado, filtroEstadoEquipo, rangoFechas, rangoInvalido]);
 
-  const PAGE_SIZE_BANDEJA = 10;
-  const totalPaginasBandeja = Math.max(1, Math.ceil((ordenesFiltradas?.length || 0) / PAGE_SIZE_BANDEJA));
+  const totalPaginasBandeja = Math.max(1, Math.ceil((ordenesFiltradas?.length || 0) / ordenesPorPagina));
   const ordenesPaginadas = useMemo(() => {
-    const inicio = (paginaBandeja - 1) * PAGE_SIZE_BANDEJA;
-    return (ordenesFiltradas || []).slice(inicio, inicio + PAGE_SIZE_BANDEJA);
-  }, [ordenesFiltradas, paginaBandeja]);
+    const inicio = (paginaBandeja - 1) * ordenesPorPagina;
+    return (ordenesFiltradas || []).slice(inicio, inicio + ordenesPorPagina);
+  }, [ordenesFiltradas, paginaBandeja, ordenesPorPagina]);
 
   useEffect(() => {
     setPaginaBandeja(1);
@@ -671,192 +717,69 @@ export default function RevisionEquipos() {
   const esAreaCamaras = isCamarasArea(ordenDetalle?.area);
   const esAreaConChecklist = esAreaEnergia || esAreaCamaras;
   const ordenDetalleHistorica = esOrdenHistorica(ordenDetalle);
+  const detalleSoloLectura = modoDetalle !== 'editar' || ordenDetalleHistorica;
   const checklistTemplateOptions = esAreaCamaras ? CHECKLIST_TEMPLATE_OPTIONS_CAMARAS : CHECKLIST_TEMPLATE_OPTIONS;
   const equipoPrincipalChecklist = (ordenDetalle?.detalles || [])[0] || null;
+  const fechasIngresoBodega = [...new Set((ordenDetalle?.detalles || [])
+    .map((detalle) => detalle.fecha_ingreso_bodega || ordenDetalle?.retiro?.fecha_recepcion_bodega)
+    .filter(Boolean).map(formatDate))];
+  const usaFechaRegistroInventario = (ordenDetalle?.detalles || [])
+    .some((detalle) => detalle.fecha_ingreso_bodega_origen === 'registro_inventario');
 
   return (
     <div className="container-fluid py-3 revision-page">
-      <div className="card shadow-sm border-0 mb-3 revision-hero">
-        <div className="card-body d-flex justify-content-between align-items-start flex-wrap" style={{ gap: 10 }}>
-          <div>
-            <h4 className="mb-2">Revision de equipos</h4>
-            <p className="text-muted mb-0">Asignacion desde bodega y diagnostico por area tecnica.</p>
-          </div>
-          <div className="revision-kpis-inline">
-            <span className="revision-kpi-chip chip-pendiente"><i className="far fa-clock" /> Pendiente: {resumen.pendiente}</span>
-            <span className="revision-kpi-chip chip-proceso"><i className="fas fa-tools" /> En revision: {resumen.en_revision}</span>
-            <span className="revision-kpi-chip chip-ok"><i className="fas fa-check-circle" /> Finalizadas: {resumen.cerrado}</span>
-            <span className="revision-kpi-chip chip-critico"><i className="fas fa-triangle-exclamation" /> No operativas / baja: {resumenAvanzado.fallaCritica}</span>
-            <span className="revision-kpi-chip chip-bodega"><i className="fas fa-warehouse" /> Devueltos 7d: {resumenAvanzado.devueltos7d}</span>
-          </div>
+      <header className="revision-heading mb-3">
+        <div><h4 className="mb-1">Revision de equipos</h4><small className="text-muted">Diagnostico y entrega por departamento</small></div>
+        <div className="revision-departamentos" role="group" aria-label="Departamento">
+          {[{ value: '', label: 'Todos' }, ...AREAS].map((a) => <button type="button" key={a.value}
+            className={`btn btn-sm ${filtroArea === a.value ? 'btn-primary' : 'btn-outline-secondary'}`}
+            aria-pressed={filtroArea === a.value} onClick={() => setFiltroArea(a.value)}>{a.label}</button>)}
         </div>
-      </div>
-
+      </header>
+      <RevisionEquiposNav vista={tabEstado} onChange={cambiarVista} cantidades={cantidadesVistas} disabled={entregaEnCurso} />
       <div className="card shadow-sm border-0 mb-3 revision-filtros-card">
         <div className="card-body">
-          <div className="alert alert-light border mb-3 revision-filtros-alert">
-            <i className="fas fa-info-circle text-primary mr-2" />
-            Las ordenes se crean desde <strong>Bodega retiros</strong> usando la accion <strong>Revisar</strong>.
-          </div>
-          <div className="row g-2 align-items-end">
-            <div className="col-md-2">
-              <label className="form-label">Filtrar area</label>
-              <select className="form-control" value={filtroArea} onChange={(e) => setFiltroArea(e.target.value)}>
-                <option value="">Todas</option>
-                {AREAS.map((a) => (
-                  <option key={a.value} value={a.value}>{a.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-md-2">
-              <label className="form-label">Estado</label>
+          <div className="revision-filtros-principales">
+            <label className="mb-0">Buscar equipo
+              <input className="form-control" placeholder="Orden, equipo, serie, centro o responsable" value={filtroTexto} onChange={(e) => setFiltroTexto(e.target.value)} />
+            </label>
+            {tabEstado !== 'disponibles' && <label className="mb-0">Estado de revision
               <select className="form-control" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
-                {ESTADOS.map((s) => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
-                ))}
+                {ESTADOS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                {tabEstado === 'historial' && <option value="anulado">Anulado</option>}
               </select>
-            </div>
-            <div className="col-md-2">
-              <label className="form-label">Estado equipo</label>
-              <select className="form-control" value={filtroEstadoEquipo} onChange={(e) => setFiltroEstadoEquipo(e.target.value)}>
-                <option value="">Todos</option>
-                <option value="Operativo">Operativo</option>
-                <option value="No operativo / baja">No operativo / baja</option>
-                <option value="Requiere repuesto">Requiere repuesto</option>
-                <option value="Mixto">Mixto</option>
-                <option value="Sin estado">Sin estado</option>
-              </select>
-            </div>
-            <div className="col-md-2">
-              <label className="form-label">Periodo de analisis</label>
+            </label>}
+            <label className="mb-0">Periodo
               <select className="form-control" value={filtroPeriodo} onChange={(e) => setFiltroPeriodo(e.target.value)}>
-                <option value="mes-actual">Mes actual</option>
-                <option value="mes-anterior">Mes anterior</option>
-                <option value="anio-actual">Ano actual</option>
-                <option value="anio-anterior">Ano anterior</option>
-                <option value="personalizado">Personalizado</option>
+                <option value="todos">Todos los periodos</option><option value="mes-actual">Mes actual</option>
+                <option value="mes-anterior">Mes anterior</option><option value="anio-actual">Ano actual</option>
+                <option value="anio-anterior">Ano anterior</option><option value="personalizado">Rango de fechas</option>
               </select>
-            </div>
-            <div className="col-md-2">
-              <label className="form-label">Buscar</label>
-              <input
-                className="form-control"
-                placeholder="N?? orden, centro, serie, codigo"
-                value={filtroTexto}
-                onChange={(e) => setFiltroTexto(e.target.value)}
-              />
-            </div>
+            </label>
           </div>
-          {filtroPeriodo === "personalizado" && (
-            <div className="row g-2 mt-2">
-              <div className="col-md-3">
-                <small className="text-muted text-uppercase d-block mb-1">Desde</small>
-                <input
-                  type="date"
-                  className="form-control"
-                  value={fechaInicioPersonalizada}
-                  onChange={(e) => setFechaInicioPersonalizada(e.target.value)}
-                />
-              </div>
-              <div className="col-md-3">
-                <small className="text-muted text-uppercase d-block mb-1">Hasta</small>
-                <input
-                  type="date"
-                  className="form-control"
-                  value={fechaFinPersonalizada}
-                  onChange={(e) => setFechaFinPersonalizada(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-          <div className="d-flex flex-wrap gap-2 mt-3">
-            <button className={`btn btn-sm ${tabEstado === "activas" ? "btn-primary" : "btn-outline-primary"}`} onClick={() => setTabEstado("activas")}>
-              <i className="fas fa-inbox mr-1" /> Bandeja activa
-            </button>
-            <button className={`btn btn-sm ${tabEstado === "pendiente" ? "btn-warning" : "btn-outline-warning"}`} onClick={() => setTabEstado("pendiente")}>Pendiente</button>
-            <button className={`btn btn-sm ${tabEstado === "en_revision" ? "btn-info" : "btn-outline-info"}`} onClick={() => setTabEstado("en_revision")}>En revision</button>
-            <button className={`btn btn-sm ${tabEstado === "diagnosticado" ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setTabEstado("diagnosticado")}>Diagnosticado</button>
-            <button className={`btn btn-sm ${tabEstado === "historial" ? "btn-success" : "btn-outline-success"}`} onClick={() => setTabEstado("historial")}>
-              <i className="fas fa-history mr-1" /> Historial
-            </button>
-          </div>
+          {filtroPeriodo === 'personalizado' && <div className="revision-rango-fechas mt-2">
+            <label className="mb-0">Desde<input type="date" className="form-control" value={fechaInicioPersonalizada} onChange={(e) => setFechaInicioPersonalizada(e.target.value)} /></label>
+            <label className="mb-0">Hasta<input type="date" className="form-control" value={fechaFinPersonalizada} onChange={(e) => setFechaFinPersonalizada(e.target.value)} /></label>
+          </div>}
+          {rangoInvalido && <div className="text-danger mt-2" role="alert">La fecha desde no puede ser posterior a la fecha hasta.</div>}
+          {tabEstado !== 'disponibles' && <details className="revision-filtros-adicionales mt-2">
+            <summary>Mas filtros{filtroEstadoEquipo ? ` / ${filtroEstadoEquipo}` : ''}</summary>
+            <label className="mt-2 mb-0">Condicion del equipo
+              <select className="form-control" value={filtroEstadoEquipo} onChange={(e) => setFiltroEstadoEquipo(e.target.value)}>
+                <option value="">Todos</option><option value="Operativo">Operativo</option><option value="No operativo / baja">No operativo / baja</option>
+                <option value="Requiere repuesto">Requiere repuesto</option><option value="Mixto">Mixto</option><option value="Sin estado">Sin estado</option>
+              </select>
+            </label>
+          </details>}
+          <small className="text-muted d-block mt-2">{tabEstado === 'disponibles' ? 'Fecha de finalizacion' : tabEstado === 'historial' ? 'Fecha de devolucion o cierre' : 'Fecha de ingreso'} / Las ordenes se crean desde Bodega retiros, accion Revisar.</small>
         </div>
       </div>
-
-      <div className="row g-3 mb-3">
-        <div className="col-lg-6">
-          <div className="card shadow-sm border-0 h-100 revision-card-entregas">
-            <div className="card-header bg-white d-flex justify-content-between align-items-center">
-              <strong><i className="fas fa-box-open mr-2 text-success" /> Entregas recientes a bodega</strong>
-              <button className="btn btn-link btn-sm p-0" onClick={() => setVerMasRecientes((v) => !v)}>
-                {verMasRecientes ? "Ver menos" : "Ver más"}
-              </button>
-            </div>
-            <div className="card-body p-0">
-              <div className="table-responsive">
-                <table className="table table-sm mb-0 revision-table-entregas">
-                  <thead className="thead-light">
-                    <tr>
-                      <th>Fecha</th><th>Orden</th><th>Equipo</th><th>Serie</th><th>Centro</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {!recientesDevueltos.length ? (
-                      <tr><td colSpan={6} className="text-center text-muted py-3">Sin entregas recientes.</td></tr>
-                    ) : recientesDevueltos.map((r) => (
-                      <tr key={r.id}>
-                        <td>{formatDate(r.fecha)}</td>
-                        <td>#{r.orden}</td>
-                        <td>{r.equipo}</td>
-                        <td>{r.serie}</td>
-                        <td>{r.centro}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="col-lg-6">
-          <div className="card shadow-sm border-0 h-100 revision-card-fallas">
-            <div className="card-header bg-white d-flex justify-content-between align-items-center">
-              <strong><i className="fas fa-screwdriver-wrench mr-2 text-danger" /> Equipos pendiente mantencion</strong>
-              <button className="btn btn-link btn-sm p-0" onClick={() => setVerMasFallas((v) => !v)}>
-                {verMasFallas ? "Ver menos" : "Ver más"}
-              </button>
-            </div>
-            <div className="card-body p-0">
-              <div className="table-responsive">
-                <table className="table table-sm mb-0 revision-table-fallas">
-                  <thead className="thead-light">
-                    <tr>
-                      <th>Fecha</th><th>Orden</th><th>Equipo</th><th>Diagnostico</th><th>Estado</th><th>Centro</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {!equiposConFalla.length ? (
-                      <tr><td colSpan={6} className="text-center text-muted py-3">Sin fallas críticas.</td></tr>
-                    ) : equiposConFalla.map((r) => (
-                      <tr key={r.id}>
-                        <td>{formatDate(r.fecha)}</td>
-                        <td>#{r.orden}</td>
-                        <td>{r.equipo}</td>
-                        <td>{r.diagnostico || "-"}</td>
-                        <td><span className={`badge ${r.resultado === "no_operativo" ? "badge-danger" : "badge-warning"}`}>{formatResultadoLabel(r.resultado)}</span></td>
-                        <td>{r.centro}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+      {errorBandeja && <div className="alert alert-danger" role="alert">{errorBandeja}</div>}
+      <div id="revision-vista-panel" aria-busy={loading}>
+      {tabEstado === 'disponibles' ? <RevisionEquiposDisponibles filas={disponiblesFiltrados} loading={loading}
+        error={errorBandeja} onActualizar={cargarBandeja} onError={setErrorBandeja} onAbrirOrden={abrirDetalle} onEntregaEnCurso={setEntregaEnCurso} /> : (
       <div className="card shadow-sm border-0">
-        <div className="card-header revision-bandeja-header d-flex justify-content-between align-items-center flex-wrap" style={{ gap: 8 }}>
+        <div className="card-header revision-bandeja-header d-flex align-items-center flex-wrap" style={{ gap: 8 }}>
           <strong>
             <i className={`fas ${tabEstado === "historial" ? "fa-history" : "fa-clipboard-check"} mr-2`} />
             {tabEstado === "historial" ? "Historial de revisiones" : "Bandeja de revision"}
@@ -865,50 +788,38 @@ export default function RevisionEquipos() {
         </div>
         <div className="card-body p-0">
           <div className="table-responsive">
-            <table className="table table-sm mb-0 revision-table">
+            <table className="table table-sm mb-0 revision-table" aria-label={tabEstado === 'historial' ? 'Historial de revisiones' : 'Bandeja de revision'}>
               <thead className="thead-light">
                 <tr>
-                  <th>N° Orden</th>
-                  <th>Area</th>
-                  <th>Estado</th>
-                  <th>Estado equipo</th>
-                  <th>Flujo</th>
-                  <th>Centro</th>
-                  <th>Cliente</th>
-                  <th>Asignado</th>
-                  <th>{tabEstado === "historial" ? "Fecha devolucion" : "Fecha"}</th>
-                  <th className="text-center">Accion</th>
+                  <th>Orden / equipos</th><th>Centro / cliente</th><th>Estado de revision</th><th>Responsable</th>
+                  <th>{tabEstado === 'historial' ? 'Devolucion / cierre' : 'Ingreso'}</th><th className="text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {ordenesPaginadas.map((o) => (
                   <tr key={o.id_revision_orden}>
-                    <td><strong>#{o.id_revision_orden}</strong></td>
-                    <td className="text-capitalize">{o.area || "-"}</td>
-                    <td><span className={`badge revision-estado revision-estado-${o.estado || "pendiente"}`}>{formatEstadoLabel(o.estado)}</span></td>
-                    <td>
-                      <span className={`badge ${getResumenEstadoClass(getResumenEstadoEquipo(o))}`}>
-                        {getResumenEstadoEquipo(o)}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`badge ${getFlujoRevision(o) === "Enviado a bodega" ? "badge-success" : "badge-light border"}`}>
-                        {getFlujoRevision(o)}
-                      </span>
-                    </td>
-                    <td>{o.centro?.nombre || "-"}</td>
-                    <td>{o.cliente?.nombre || "-"}</td>
-                    <td>{o.asignado_nombre || "-"}</td>
-                    <td>{formatDate(tabEstado === "historial" ? getFechaDevolucionOrden(o) : o.fecha_asignacion)}</td>
+                    <td><strong>#{o.id_revision_orden}</strong><div className="text-muted small">{o.detalles?.length || 0} equipos / {AREAS.find((a) => a.value === o.area)?.label || o.area}</div>
+                      <div className="revision-equipo-resumen">{(o.detalles || []).slice(0, 2).map((d) => d.equipo_nombre).filter(Boolean).join(', ')}{o.detalles?.length > 2 ? '...' : ''}</div></td>
+                    <td>{o.centro?.nombre || 'Equipo de bodega'}<div className="text-muted small">{o.cliente?.nombre || '-'}</div></td>
+                    <td><span className={`badge revision-estado revision-estado-${o.estado || 'pendiente'}`}>{formatEstadoLabel(o.estado)}</span>
+                      <div className="mt-1"><span className={`badge ${getResumenEstadoClass(getResumenEstadoEquipo(o))}`}>{getResumenEstadoEquipo(o)}</span></div>
+                      {['Enviado a bodega', 'Devolucion parcial'].includes(getFlujoRevision(o)) && <div className="text-muted small mt-1">{getFlujoRevision(o)}</div>}</td>
+                    <td>{o.asignado_nombre || '-'}</td>
+                    <td>{formatDate(tabEstado === 'historial' ? getFechaDevolucionOrden(o) : o.fecha_asignacion)}</td>
                     <td className="text-center">
                       <div className="d-inline-flex" style={{ gap: 6 }}>
                         <button className="btn btn-outline-primary btn-sm" title="Ver orden" onClick={() => abrirDetalle(o.id_revision_orden)}>
-                          <i className="fas fa-eye" />
+                          <i className="fas fa-eye mr-1" aria-hidden="true" />Ver
                         </button>
+                        {!esOrdenHistorica(o) && <button className="btn btn-warning btn-sm" aria-label={`Editar orden #${o.id_revision_orden}`}
+                          disabled={loading || !!errorBandeja} onClick={() => abrirDetalle(o.id_revision_orden, 'editar')}>
+                          <i className="fas fa-edit mr-1" aria-hidden="true" />Editar
+                        </button>}
                         {puedeDevolverOrden(o) && (
                           <button
                             className="btn btn-outline-success btn-sm"
                             title="Devolver a bodega"
+                            disabled={loading || !!errorBandeja}
                             onClick={async () => {
                               try {
                                 const res = await devolverOperativosRevisionABodega(o.id_revision_orden, {
@@ -928,6 +839,7 @@ export default function RevisionEquipos() {
                           <button
                             className="btn btn-outline-danger btn-sm"
                             title="Anular orden"
+                            disabled={loading || !!errorBandeja}
                             onClick={async () => {
                               const motivo = window.prompt(`Motivo para anular la orden #${o.id_revision_orden}:`);
                               if (motivo === null) return;
@@ -955,18 +867,25 @@ export default function RevisionEquipos() {
                 ))}
                 {!ordenesFiltradas.length && (
                   <tr>
-                    <td colSpan={10} className="text-center text-muted py-4">Sin ordenes de revision.</td>
+                    <td colSpan={6} className="text-center text-muted py-4">{loading ? 'Cargando ordenes...' : 'Sin ordenes de revision con estos filtros.'}</td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
-          {ordenesFiltradas.length > PAGE_SIZE_BANDEJA && (
-            <div className="d-flex justify-content-between align-items-center px-3 py-2 border-top flex-wrap" style={{ gap: 8 }}>
-              <small className="text-muted">
-                Mostrando {(paginaBandeja - 1) * PAGE_SIZE_BANDEJA + 1}
+            <div className="revision-bandeja-paginacion d-flex justify-content-between align-items-center px-3 py-2 border-top flex-wrap" style={{ gap: 12 }}>
+              <label className="d-flex align-items-center mb-0 small" style={{ gap: 8 }}>Ordenes por pagina
+                <select className="form-control form-control-sm" value={ordenesPorPagina} onChange={(e) => {
+                  setOrdenesPorPagina(Number(e.target.value));
+                  setPaginaBandeja(1);
+                }}>
+                  {[5, 10, 25, 50].map((cantidad) => <option key={cantidad} value={cantidad}>{cantidad}</option>)}
+                </select>
+              </label>
+              <small className="text-muted" aria-live="polite">
+                Mostrando {ordenesFiltradas.length ? (paginaBandeja - 1) * ordenesPorPagina + 1 : 0}
                 -
-                {Math.min(paginaBandeja * PAGE_SIZE_BANDEJA, ordenesFiltradas.length)} de {ordenesFiltradas.length}
+                {Math.min(paginaBandeja * ordenesPorPagina, ordenesFiltradas.length)} de {ordenesFiltradas.length}
               </small>
               <div className="btn-group btn-group-sm">
                 <button
@@ -988,21 +907,53 @@ export default function RevisionEquipos() {
                 </button>
               </div>
             </div>
-          )}
         </div>
       </div>
+
+      )}
+      </div>
+      {tabEstado === 'activas' && <div className="revision-secciones-secundarias mt-3">
+        <details className="card border-0 shadow-sm revision-resumen-entregas" aria-label="Entregas recientes a bodega">
+          <summary><span className="revision-resumen-titulo"><i className="fas fa-box" aria-hidden="true" /><span>Entregas recientes a bodega</span>
+            <span className="revision-resumen-contador" aria-label="Total de equipos entregados a bodega">{recientesDevueltos.length}</span></span></summary>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0 revision-table-entregas">
+              <thead className="thead-light"><tr><th>Fecha</th><th>Orden</th><th>Equipo / serie</th><th>Centro</th></tr></thead>
+              <tbody>{(verMasRecientes ? recientesDevueltos : recientesDevueltos.slice(0, 10)).map((r) => <tr key={r.id}><td>{formatDate(r.fecha)}</td><td>#{r.orden}</td><td>{r.equipo}<div className="text-muted small">{r.serie}</div></td><td>{r.centro}</td></tr>)}
+                {!recientesDevueltos.length && <tr><td colSpan={4} className="text-center text-muted py-3">Sin entregas recientes.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <button className="btn btn-link btn-sm" onClick={() => setVerMasRecientes((v) => !v)}>{verMasRecientes ? 'Ver menos' : 'Ver todas'}</button>
+        </details>
+        <details className="card border-0 shadow-sm revision-resumen-fallas" aria-label="Equipos con falla / repuesto pendiente">
+          <summary><span className="revision-resumen-titulo"><i className="fas fa-tools" aria-hidden="true" /><span>Equipos con falla / repuesto pendiente</span>
+            <span className="revision-resumen-contador" aria-label="Total de equipos con falla o repuesto pendiente">{equiposConFalla.length}</span></span></summary>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0 revision-table-fallas">
+              <thead className="thead-light"><tr><th>Orden</th><th>Equipo / serie</th><th>Diagnostico</th><th>Estado</th><th>Centro</th></tr></thead>
+              <tbody>{(verMasFallas ? equiposConFalla : equiposConFalla.slice(0, 10)).map((r) => <tr key={r.id}><td>#{r.orden}</td><td>{r.equipo}<div className="text-muted small">{r.serie}</div></td><td>{r.diagnostico}</td>
+                <td><span className={`badge ${r.resultado === 'no_operativo' ? 'badge-danger' : 'badge-warning'}`}>{formatResultadoLabel(r.resultado)}</span></td><td>{r.centro}</td></tr>)}
+                {!equiposConFalla.length && <tr><td colSpan={5} className="text-center text-muted py-3">Sin equipos pendientes.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <button className="btn btn-link btn-sm" onClick={() => setVerMasFallas((v) => !v)}>{verMasFallas ? 'Ver menos' : 'Ver todos'}</button>
+        </details>
+      </div>}
 
       {showDetalle && ordenDetalle && (
         <div className="modal fade show d-block" tabIndex="-1" role="dialog">
           <div className="modal-dialog modal-xl modal-dialog-scrollable" role="document">
             <div className="modal-content">
               <div className="modal-header">
-                <h5 className="modal-title">Orden de revision #{ordenDetalle.id_revision_orden}</h5>
+                <div><h5 className="modal-title">Orden de revision #{ordenDetalle.id_revision_orden}</h5>
+                  <small className="text-muted">{detalleSoloLectura ? 'Solo lectura' : 'Editar revision'}</small></div>
                 <div className="d-flex align-items-center" style={{ gap: 10 }}>
                   <span className="badge badge-info px-3 py-2">
                     Area: {String(ordenDetalle.area || "-").toUpperCase()}
                   </span>
-                  <button type="button" className="close" onClick={() => setShowDetalle(false)}>
+                  <button type="button" className="close" aria-label="Cerrar detalle" onClick={() => setShowDetalle(false)}>
                     <span>&times;</span>
                   </button>
                 </div>
@@ -1015,7 +966,10 @@ export default function RevisionEquipos() {
                   </div>
                   <div className="row g-2 mt-1">
                     <div className="col-md-6">
-                      <div className="revision-ficha-item"><strong>Fecha de ingreso a bodega:</strong> {formatDate(ordenDetalle.retiro?.fecha_recepcion_bodega)}</div>
+                      <div className="revision-ficha-item" aria-label="Fecha de ingreso a bodega"><strong>Fecha de ingreso a bodega:</strong>{' '}
+                        {fechasIngresoBodega.length ? fechasIngresoBodega.join(', ') : formatDate(ordenDetalle.retiro?.fecha_recepcion_bodega)}
+                        {usaFechaRegistroInventario && <small className="text-muted d-block">Sin fecha de ingreso informada: se muestra la fecha de registro en inventario.</small>}
+                      </div>
                     </div>
                     <div className="col-md-6">
                       <div className="revision-ficha-item"><strong>Fecha de mantencion/retiro:</strong> {formatDate(ordenDetalle.retiro?.fecha_retiro)}</div>
@@ -1041,7 +995,9 @@ export default function RevisionEquipos() {
                       className="form-control"
                       rows={2}
                       value={ordenDetalle.observacion || ""}
-                      onChange={(e) => setOrdenDetalle((p) => ({ ...p, observacion: e.target.value }))}
+                      readOnly={detalleSoloLectura}
+                      disabled={guardando}
+                      onChange={(e) => { if (!detalleSoloLectura && !guardando) setOrdenDetalle((p) => ({ ...p, observacion: e.target.value })); }}
                     />
                   </div>
                 </div>
@@ -1062,7 +1018,7 @@ export default function RevisionEquipos() {
                             className="form-control form-control-sm revision-checklist-type-select"
                             value={ordenDetalle.checklist_template || "checklist1"}
                             onChange={(e) => cambiarChecklistTemplate(e.target.value)}
-                            disabled={esAreaCamaras}
+                            disabled={esAreaCamaras || detalleSoloLectura || guardando}
                           >
                             {checklistTemplateOptions.map((op) => (
                               <option key={op.value} value={op.value}>
@@ -1100,6 +1056,7 @@ export default function RevisionEquipos() {
                                   <select
                                     className={`form-control form-control-sm ${getEstadoClass(r.estado_inicial)}`}
                                     value={r.estado_inicial || ""}
+                                    disabled={detalleSoloLectura || guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { estado_inicial: e.target.value })}
                                   >
                                     <option value="">-</option>
@@ -1114,6 +1071,8 @@ export default function RevisionEquipos() {
                                   <input
                                     className="form-control form-control-sm"
                                     value={r.observacion_especifica || ""}
+                                    readOnly={detalleSoloLectura}
+                                    disabled={guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { observacion_especifica: e.target.value })}
                                   />
                                 )}
@@ -1123,6 +1082,7 @@ export default function RevisionEquipos() {
                                   <select
                                     className={`form-control form-control-sm ${getEstadoClass(r.estado_final)}`}
                                     value={r.estado_final || ""}
+                                    disabled={detalleSoloLectura || guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { estado_final: e.target.value })}
                                   >
                                     <option value="">-</option>
@@ -1162,12 +1122,13 @@ export default function RevisionEquipos() {
                       <select
                         className="form-control form-control-sm revision-estado-orden-select"
                         value={ordenDetalle.estado || "pendiente"}
-                        onChange={(e) => setOrdenDetalle((p) => ({ ...p, estado: e.target.value }))}
-                        disabled={ordenDetalleHistorica}
+                        onChange={(e) => { if (!detalleSoloLectura && !guardando) setOrdenDetalle((p) => ({ ...p, estado: e.target.value })); }}
+                        disabled={detalleSoloLectura || guardando}
                       >
                         {ESTADOS.filter((s) => s.value).map((s) => (
                           <option key={s.value} value={s.value}>{s.label}</option>
                         ))}
+                        {ordenDetalle.estado === 'anulado' && <option value="anulado">Anulado</option>}
                       </select>
                     </div>
                   </div>
@@ -1194,7 +1155,8 @@ export default function RevisionEquipos() {
                               value={d.diagnostico || ""}
                               onChange={(e) => actualizarDetalle(d.id_revision_detalle, { diagnostico: e.target.value })}
                               placeholder="Diagnostico breve"
-                              disabled={ordenDetalleHistorica}
+                              readOnly={detalleSoloLectura}
+                              disabled={guardando}
                             />
                           </td>
                           <td>
@@ -1202,7 +1164,7 @@ export default function RevisionEquipos() {
                               className="form-control form-control-sm"
                               value={d.resultado || ""}
                               onChange={(e) => actualizarDetalle(d.id_revision_detalle, { resultado: e.target.value })}
-                              disabled={ordenDetalleHistorica}
+                              disabled={detalleSoloLectura || guardando}
                             >
                               {RESULTADOS.map((r) => (
                                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -1236,7 +1198,7 @@ export default function RevisionEquipos() {
               </div>
               <div className="modal-footer">
                 <button className="btn btn-secondary" onClick={() => setShowDetalle(false)}>Cerrar</button>
-                {!ordenDetalleHistorica && (
+                {!detalleSoloLectura && (
                   <button className="btn btn-primary" onClick={guardarDiagnostico} disabled={guardando}>Guardar diagnostico</button>
                 )}
               </div>

@@ -2514,6 +2514,11 @@ export const devolverOperativosRevisionABodega = async (idOrden, payload = {}) =
     }
 };
 
+export const entregarDisponiblesRevisionABodega = async (idOrden, payload = {}) => {
+    const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${idOrden}/entregar_disponibles`, payload);
+    return response.data;
+};
+
 export const eliminarOrdenRevisionEquipos = async (idOrden) => {
     try {
         const response = await axios.delete(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`);

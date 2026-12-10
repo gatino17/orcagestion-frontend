@@ -2,58 +2,98 @@
   border-radius: 14px;
 }
 
-.revision-hero {
-  border: 1px solid rgba(30, 58, 138, 0.12);
-  background: linear-gradient(135deg, #f8fbff 0%, #ffffff 60%);
+.revision-page {
+  --revision-blue: #1365a3;
+  --revision-line: #dbe5ef;
+  --revision-ink: #1e3d57;
 }
 
-.revision-kpis-inline {
+.revision-heading {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.revision-kpi-chip {
-  display: inline-flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.revision-vistas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.revision-vista {
+  --revision-view-color: #1365a3;
+  --revision-view-bg: #edf6ff;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  text-align: left;
+  color: var(--revision-ink);
+  background: linear-gradient(125deg, var(--revision-view-bg), #fff);
+  border: 1px solid var(--revision-line);
   border-radius: 12px;
-  font-size: 12.5px;
-  font-weight: 700;
-  border: 1px solid transparent;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
-  line-height: 1.1;
 }
 
-.chip-pendiente {
-  background: #fef3c7;
-  color: #92400e;
-  border-color: #fde68a;
+.revision-vista-disponibles { --revision-view-color: #16724f; --revision-view-bg: #eaf8f1; }
+.revision-vista-historial { --revision-view-color: #58667f; --revision-view-bg: #f0f3f8; }
+.revision-vista.is-selected { border-color: var(--revision-view-color); box-shadow: inset 0 0 0 1px var(--revision-view-color); }
+.revision-vista:hover:not(:disabled) { border-color: var(--revision-view-color); }
+.revision-vista:disabled { opacity: .65; }
+.revision-vista-titulo { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--revision-view-color); }
+.revision-vista > strong { font-size: 24px; color: var(--revision-view-color); font-variant-numeric: tabular-nums; }
+.revision-vista > strong small { display: block; font-size: 11px; text-align: right; font-weight: 400; }
+.revision-vista-ayuda { grid-column: 1 / -1; font-size: 12px; color: #577085; }
+
+.revision-departamentos { display: flex; gap: 6px; flex-wrap: wrap; }
+.revision-filtros-principales { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(150px, 1fr)); gap: 12px; align-items: end; }
+.revision-rango-fechas { display: grid; grid-template-columns: repeat(2, minmax(140px, 240px)); gap: 12px; }
+.revision-filtros-principales label, .revision-rango-fechas label, .revision-filtros-adicionales label { font-size: 12px; color: #4b6475; min-width: 0; }
+.revision-filtros-principales .form-control, .revision-rango-fechas .form-control { margin-top: 4px; }
+.revision-filtros-adicionales summary { font-size: 12px; color: var(--revision-blue); cursor: pointer; }
+.revision-filtros-adicionales label { display: block; max-width: 300px; }
+.revision-equipo-resumen { font-size: 12px; color: #51697f; max-width: 240px; overflow-wrap: anywhere; }
+.revision-page .revision-table { min-width: 780px; font-size: 13px; }
+.revision-page .revision-table tbody td { padding: 12px; overflow-wrap: anywhere; }
+.revision-page .revision-table td .d-inline-flex { flex-wrap: wrap; min-width: 100px; }
+.revision-bandeja-paginacion select { width: auto; min-width: 70px; }
+.revision-disponibles-acciones { display: flex; flex-wrap: wrap; gap: 6px; min-width: 170px; }
+.revision-disponibles-header { background: #fff; color: #196e57; padding: 10px 16px; }
+.revision-disponibles-total { background: #eaf8f0; color: #166b48; border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.revision-secciones-secundarias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.revision-secciones-secundarias details { display: block; min-width: 0; }
+.revision-secciones-secundarias summary { padding: 14px 16px; cursor: pointer; font-size: 13px; color: var(--revision-ink); font-weight: 600; }
+.revision-secciones-secundarias details[open] summary { border-bottom: 1px solid var(--revision-line); }
+.revision-secciones-secundarias table { min-width: 520px; }
+.revision-secciones-secundarias .revision-resumen-entregas { --revision-summary-color: #166b48; --revision-summary-bg: #eaf8f0; --revision-summary-badge: #16734e; }
+.revision-secciones-secundarias .revision-resumen-fallas { --revision-summary-color: #974609; --revision-summary-bg: #fff2df; --revision-summary-badge: #b95408; }
+.revision-secciones-secundarias details > summary { color: var(--revision-summary-color); background: var(--revision-summary-bg); border-radius: 14px; }
+.revision-secciones-secundarias details[open] > summary { border-radius: 14px 14px 0 0; }
+.revision-resumen-titulo { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; vertical-align: middle; }
+.revision-resumen-contador { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; padding: 3px 8px; border-radius: 20px; background: var(--revision-summary-badge); color: #fff; font-size: 12px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 991px) {
+  .revision-vista { padding: 12px; }
+  .revision-vista-titulo { font-size: 13px; }
+  .revision-vista > strong { font-size: 21px; }
+  .revision-vista-ayuda { font-size: 11px; }
+  .revision-filtros-principales { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .revision-filtros-principales > label:first-child { grid-column: 1 / -1; }
+  .revision-secciones-secundarias { grid-template-columns: 1fr; }
 }
 
-.chip-proceso {
-  background: #dbeafe;
-  color: #1e40af;
-  border-color: #bfdbfe;
-}
-
-.chip-ok {
-  background: #dcfce7;
-  color: #166534;
-  border-color: #bbf7d0;
-}
-
-.chip-critico {
-  background: #fee2e2;
-  color: #991b1b;
-  border-color: #fecaca;
-}
-
-.chip-bodega {
-  background: #e0f2fe;
-  color: #0c4a6e;
-  border-color: #bae6fd;
+@media (max-width: 575px) {
+  .revision-heading .revision-departamentos { width: 100%; }
+  .revision-vistas { grid-template-columns: 1fr; gap: 8px; }
+  .revision-vista { gap: 3px 12px; }
+  .revision-vista-ayuda { grid-column: 1; }
+  .revision-vista > strong { grid-column: 2; grid-row: 1 / 3; }
+  .revision-filtros-principales, .revision-rango-fechas { grid-template-columns: 1fr; }
+  .revision-departamentos .btn { flex: 1; }
 }
 
 .revision-table thead th {

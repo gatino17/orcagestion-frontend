@@ -42,6 +42,7 @@ import { resumirBultosArmado } from '../utils/resumenBultosArmado';
 import ModalCancelarDespacho from '../components/ModalCancelarDespacho';
 import { esDespachoCancelado } from '../utils/despachosArmado';
 import PanelDespachosArmado from '../components/PanelDespachosArmado';
+import ModalAsignarEquipoTecnico from '../components/ModalAsignarEquipoTecnico';
 
 function formatDate(value) {
   if (!value) return "-";
@@ -171,7 +172,6 @@ export default function BodegaRetiros() {
   const [obsAsignacion, setObsAsignacion] = useState("");
   const [equipoAsignacionModal, setEquipoAsignacionModal] = useState(null);
   const [showAsignacionDirectaModal, setShowAsignacionDirectaModal] = useState(false);
-  const [equipoAsignacionDirectaId, setEquipoAsignacionDirectaId] = useState("");
   const [mostrarTablaTransito, setMostrarTablaTransito] = useState(false);
   const [mostrarTablaBodega, setMostrarTablaBodega] = useState(false);
   const [mostrarTablaAsignaciones, setMostrarTablaAsignaciones] = useState(false);
@@ -1076,17 +1076,6 @@ export default function BodegaRetiros() {
     );
   }, [equiposAsignadosTecnicos, filtroTecnicoAsignacion]);
 
-  const equiposDisponiblesParaAsignar = useMemo(
-    () =>
-      (inventarioEquipos || []).filter(
-        (x) =>
-          !!x?.es_manual &&
-          Number(x?.id_bodega_equipo || 0) > 0 &&
-          String(x?.estado_asignacion || "en_bodega").toLowerCase() !== "asignado_tecnico"
-      ),
-    [inventarioEquipos]
-  );
-
   const equiposTrabajandoRows = useMemo(() => {
     const latestBySerie = new Map();
     (Array.isArray(actasEntrega) ? actasEntrega : []).forEach((acta) => {
@@ -1896,7 +1885,7 @@ export default function BodegaRetiros() {
     const tecnicoId = Number(tecnicoAsignacionId || 0);
     if (!id || !tecnicoId) {
       alert("Selecciona un tecnico.");
-      return;
+      return false;
     }
     setAsignandoEquipoId(id);
     try {
@@ -1907,8 +1896,10 @@ export default function BodegaRetiros() {
       setTecnicoAsignacionId("");
       setObsAsignacion("");
       await cargarInventarioManual();
+      return true;
     } catch (e) {
       alert(e?.response?.data?.error || "No se pudo asignar el equipo.");
+      return false;
     } finally {
       setAsignandoEquipoId(null);
     }
@@ -3663,7 +3654,6 @@ export default function BodegaRetiros() {
               <button
                 className="btn btn-primary btn-sm"
                 onClick={() => {
-                  setEquipoAsignacionDirectaId("");
                   setTecnicoAsignacionId("");
                   setObsAsignacion("");
                   setShowAsignacionDirectaModal(true);
@@ -5322,8 +5312,7 @@ export default function BodegaRetiros() {
                   className="btn btn-primary"
                   disabled={!tecnicoAsignacionId || asignandoEquipoId === Number(equipoAsignacionModal?.id_bodega_equipo || 0)}
                   onClick={async () => {
-                    await asignarEquipoATecnico(equipoAsignacionModal);
-                    setEquipoAsignacionModal(null);
+                    if (await asignarEquipoATecnico(equipoAsignacionModal)) setEquipoAsignacionModal(null);
                   }}
                 >
                   <i className="fas fa-check mr-1" />
@@ -5387,84 +5376,10 @@ export default function BodegaRetiros() {
       ) : null}
 
       {showAsignacionDirectaModal ? (
-        <div className="modal d-block" tabIndex="-1" role="dialog">
-          <div className="modal-dialog" role="document">
-            <div className="modal-content bodega-inv-modal">
-              <div className="modal-header bodega-inv-modal-header">
-                <h5 className="modal-title bodega-inv-modal-title">
-                  <i className="fas fa-user-plus" />
-                  Asignar equipos a tecnicos
-                </h5>
-                <button type="button" className="close" onClick={() => setShowAsignacionDirectaModal(false)}>
-                  <span>&times;</span>
-                </button>
-              </div>
-              <div className="modal-body bodega-inv-modal-body">
-                <div className="bodega-inv-block">
-                  <div className="form-group">
-                    <label>Equipo disponible</label>
-                    <select
-                      className="form-control"
-                      value={equipoAsignacionDirectaId}
-                      onChange={(e) => setEquipoAsignacionDirectaId(e.target.value)}
-                    >
-                      <option value="">Seleccionar equipo...</option>
-                      {equiposDisponiblesParaAsignar.map((x) => (
-                        <option key={`disp-asg-${x.id_bodega_equipo}`} value={x.id_bodega_equipo}>
-                          {`${x.equipo_nombre || "-"} | ${x.numero_serie || "-"} | ${x.codigo || "-"}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Tecnico</label>
-                    <select
-                      className="form-control"
-                      value={tecnicoAsignacionId}
-                      onChange={(e) => setTecnicoAsignacionId(e.target.value)}
-                    >
-                      <option value="">Seleccionar tecnico...</option>
-                      {tecnicosSistema.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name || u.nombre || u.email || `User ${u.id}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group mb-0">
-                    <label>Observacion (opcional)</label>
-                    <textarea
-                      className="form-control"
-                      rows={3}
-                      value={obsAsignacion}
-                      onChange={(e) => setObsAsignacion(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="modal-footer bodega-inv-modal-footer">
-                <button className="btn btn-light" onClick={() => setShowAsignacionDirectaModal(false)}>
-                  Cancelar
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={!equipoAsignacionDirectaId || !tecnicoAsignacionId}
-                  onClick={async () => {
-                    const row = equiposDisponiblesParaAsignar.find(
-                      (x) => String(x.id_bodega_equipo || "") === String(equipoAsignacionDirectaId)
-                    );
-                    if (!row) return;
-                    await asignarEquipoATecnico(row);
-                    setShowAsignacionDirectaModal(false);
-                  }}
-                >
-                  <i className="fas fa-check mr-1" />
-                  Confirmar asignacion
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ModalAsignarEquipoTecnico
+          onClose={() => setShowAsignacionDirectaModal(false)}
+          onAsignado={() => { cargarInventarioManual(); cargarRetiros(); }}
+        />
       ) : null}
 
       {showGuiaModal && armadoGuia ? (

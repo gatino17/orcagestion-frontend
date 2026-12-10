@@ -310,6 +310,11 @@ function App() {
                                 </PrivateRoute>
                             }
                         />
+                        <Route path="/equipos-disponibles" element={
+                            <PrivateRoute requiredPage="revision_equipos" allowedRoles={['admin', 'operaciones', 'soporte']}>
+                                <Navigate to="/revision-equipos?vista=disponibles" replace />
+                            </PrivateRoute>
+                        } />
                         <Route
                             path="/rendiciones"
                             element={
