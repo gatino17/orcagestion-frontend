@@ -55,6 +55,79 @@ const abrirPlanilla = async () => {
     return within(screen.getByRole("dialog"));
 };
 
+const editarSerie = async (serie = '31142004875005') => {
+    const planilla = await abrirPlanilla();
+    fireEvent.click(planilla.getByRole('button', { name: 'Editar equipo Equipo prueba' }));
+    fireEvent.change(planilla.getByLabelText('Estado de registro de Equipo prueba'), { target: { value: 'normal' } });
+    fireEvent.change(planilla.getByLabelText('Numero de serie de Equipo prueba'), { target: { value: serie } });
+    return planilla;
+};
+const duplicado = { duplicado: true, tipo: 'serie_duplicada', numero_serie: '31142004875005',
+    equipo: { id_equipo: 99, nombre: 'PC', centro_id: 3, centro_nombre: 'Isla Colorada', cliente_nombre: 'Aquachile' } };
+
+test('al guardar una serie repetida abre un modal con centro y equipo y conserva lo ingresado', async () => {
+    validarSerieEquipo.mockResolvedValue(duplicado);
+    const planilla = await editarSerie();
+    fireEvent.click(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' }));
+    const aviso = within(await screen.findByRole('alertdialog', { name: 'Serie ya registrada' }));
+    expect(aviso.getByText('Isla Colorada')).toBeInTheDocument();
+    expect(aviso.getByText('Aquachile')).toBeInTheDocument();
+    expect(aviso.getByText('PC', { exact: true })).toBeInTheDocument();
+    expect(aviso.getByText('31142004875005')).toBeInTheDocument();
+    expect(validarSerieEquipo).toHaveBeenCalledWith('31142004875005', { exclude_equipo_id: 15, centro_id: 2 });
+    expect(modificarEquipo).not.toHaveBeenCalled();
+    expect(agregarEquipo).not.toHaveBeenCalled();
+    fireEvent.click(aviso.getByRole('button', { name: 'Corregir serie' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(planilla.getByLabelText('Numero de serie de Equipo prueba')).toHaveValue('31142004875005');
+    expect(planilla.getByLabelText('Numero de serie de Equipo prueba')).toHaveFocus();
+    expect(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' })).toBeInTheDocument();
+    expect(window.alert).not.toHaveBeenCalled();
+});
+
+test('si el backend detecta la colision durante el guardado muestra el mismo modal y mantiene la edicion', async () => {
+    modificarEquipo.mockRejectedValueOnce({ response: { status: 409, data: duplicado } });
+    const planilla = await editarSerie();
+    fireEvent.click(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Serie ya registrada' })).toHaveTextContent('Isla Colorada');
+    expect(planilla.getByLabelText('Numero de serie de Equipo prueba')).toHaveValue('31142004875005');
+    expect(cargarDetallesCentro).toHaveBeenCalledTimes(1);
+});
+
+test('permite corregir la serie y volver a guardar sin duplicar solicitudes', async () => {
+    validarSerieEquipo.mockResolvedValueOnce(duplicado).mockResolvedValue({ duplicado: false });
+    const planilla = await editarSerie();
+    fireEvent.click(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Corregir serie' }));
+    fireEvent.change(planilla.getByLabelText('Numero de serie de Equipo prueba'), { target: { value: 'NUEVA-SERIE' } });
+    fireEvent.click(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' }));
+    await waitFor(() => expect(modificarEquipo).toHaveBeenCalledWith(15, expect.objectContaining({ numero_serie: 'NUEVA-SERIE' })));
+    expect(modificarEquipo).toHaveBeenCalledTimes(1);
+});
+
+test('una validacion fallida no guarda a ciegas ni descarta la serie escrita', async () => {
+    validarSerieEquipo.mockRejectedValueOnce(new Error('Sin conexion'));
+    const planilla = await editarSerie();
+    fireEvent.click(planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalled());
+    expect(modificarEquipo).not.toHaveBeenCalled();
+    expect(planilla.getByLabelText('Numero de serie de Equipo prueba')).toHaveValue('31142004875005');
+});
+
+test('mientras verifica una serie deshabilita guardar e impide solicitudes repetidas', async () => {
+    let resolver;
+    validarSerieEquipo.mockImplementationOnce(() => new Promise((resolve) => { resolver = resolve; }));
+    const planilla = await editarSerie();
+    const guardar = planilla.getByRole('button', { name: 'Guardar equipo Equipo prueba' });
+    fireEvent.click(guardar);
+    expect(guardar).toBeDisabled();
+    fireEvent.click(guardar);
+    expect(validarSerieEquipo).toHaveBeenCalledTimes(1);
+    await act(async () => { resolver(duplicado); });
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(modificarEquipo).not.toHaveBeenCalled();
+});
+
 test.each([
     { centro_id: 179, centro: { id_centro: 179, nombre: 'chidhuapi' } },
     { centro_id: 179, centro: { id_centro: 140, nombre: 'Chidhuapi' } },

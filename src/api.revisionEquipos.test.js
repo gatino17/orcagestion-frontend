@@ -1,0 +1,35 @@
+import axios from 'axios';
+import { API_BASE_URL, obtenerOrdenesRevisionEquipos, obtenerOrdenRevisionEquipos, crearOrdenRevisionEquipos,
+  actualizarOrdenRevisionEquipos, devolverOperativosRevisionABodega, entregarDisponiblesRevisionABodega, eliminarOrdenRevisionEquipos } from './api';
+
+jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
+beforeEach(() => { localStorage.setItem('token', 'sesion-departamento'); });
+afterEach(() => { localStorage.clear(); jest.clearAllMocks(); });
+const url = `${API_BASE_URL}/revision_equipos/ordenes`;
+const headers = { Authorization: 'Bearer sesion-departamento' };
+
+test('el listado envia la sesion sin perder los filtros', async () => {
+  axios.get.mockResolvedValue({ data: [] });
+  await obtenerOrdenesRevisionEquipos({ estado: 'pendiente' });
+  expect(axios.get).toHaveBeenCalledWith(url, { headers, params: { estado: 'pendiente' } });
+});
+
+test.each([
+  ['get', obtenerOrdenRevisionEquipos, `${url}/12`], ['delete', eliminarOrdenRevisionEquipos, `${url}/12`],
+])('%s de una orden envia la sesion', async (method, action, path) => {
+  axios[method].mockResolvedValue({ data: {} });
+  await action(12);
+  expect(axios[method]).toHaveBeenCalledWith(path, { headers });
+});
+
+test.each([
+  ['post', (payload) => crearOrdenRevisionEquipos(payload), url],
+  ['put', (payload) => actualizarOrdenRevisionEquipos(12, payload), `${url}/12`],
+  ['post', (payload) => devolverOperativosRevisionABodega(12, payload), `${url}/12/devolver_operativos_bodega`],
+  ['post', (payload) => entregarDisponiblesRevisionABodega(12, payload), `${url}/12/entregar_disponibles`],
+])('%s %s envia la sesion en operaciones de revision', async (method, action, path) => {
+  axios[method].mockResolvedValue({ data: {} });
+  const payload = { observacion: 'Prueba', detalle_ids: [3] };
+  await action(payload);
+  expect(axios[method]).toHaveBeenCalledWith(path, payload, { headers });
+});

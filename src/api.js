@@ -2466,7 +2466,7 @@ export const resolverEdicionRetiroTerreno = async (idRetiroTerreno, payload = {}
 // ===================== REVISION DE EQUIPOS =====================
 export const obtenerOrdenesRevisionEquipos = async (params = {}) => {
     try {
-        const response = await axios.get(`${BASE_URL}/revision_equipos/ordenes`, { params });
+        const response = await axios.get(`${BASE_URL}/revision_equipos/ordenes`, { ...authHeaders(), params });
         return response.data;
     } catch (error) {
         console.error("Error al obtener ordenes de revision de equipos:", error);
@@ -2476,7 +2476,7 @@ export const obtenerOrdenesRevisionEquipos = async (params = {}) => {
 
 export const obtenerOrdenRevisionEquipos = async (idOrden) => {
     try {
-        const response = await axios.get(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`);
+        const response = await axios.get(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`, authHeaders());
         return response.data;
     } catch (error) {
         console.error("Error al obtener orden de revision:", error);
@@ -2486,7 +2486,7 @@ export const obtenerOrdenRevisionEquipos = async (idOrden) => {
 
 export const crearOrdenRevisionEquipos = async (payload = {}) => {
     try {
-        const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes`, payload);
+        const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes`, payload, authHeaders());
         return response.data;
     } catch (error) {
         console.error("Error al crear orden de revision:", error);
@@ -2496,7 +2496,7 @@ export const crearOrdenRevisionEquipos = async (payload = {}) => {
 
 export const actualizarOrdenRevisionEquipos = async (idOrden, payload = {}) => {
     try {
-        const response = await axios.put(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`, payload);
+        const response = await axios.put(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`, payload, authHeaders());
         return response.data;
     } catch (error) {
         console.error("Error al actualizar orden de revision:", error);
@@ -2506,7 +2506,7 @@ export const actualizarOrdenRevisionEquipos = async (idOrden, payload = {}) => {
 
 export const devolverOperativosRevisionABodega = async (idOrden, payload = {}) => {
     try {
-        const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${idOrden}/devolver_operativos_bodega`, payload);
+        const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${idOrden}/devolver_operativos_bodega`, payload, authHeaders());
         return response.data;
     } catch (error) {
         console.error("Error al devolver operativos de revision a bodega:", error);
@@ -2515,13 +2515,13 @@ export const devolverOperativosRevisionABodega = async (idOrden, payload = {}) =
 };
 
 export const entregarDisponiblesRevisionABodega = async (idOrden, payload = {}) => {
-    const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${idOrden}/entregar_disponibles`, payload);
+    const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${idOrden}/entregar_disponibles`, payload, authHeaders());
     return response.data;
 };
 
 export const eliminarOrdenRevisionEquipos = async (idOrden) => {
     try {
-        const response = await axios.delete(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`);
+        const response = await axios.delete(`${BASE_URL}/revision_equipos/ordenes/${idOrden}`, authHeaders());
         return response.data;
     } catch (error) {
         console.error("Error al eliminar orden de revision:", error);

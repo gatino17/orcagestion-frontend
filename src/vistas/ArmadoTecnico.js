@@ -30,6 +30,7 @@ import { resumirBultosArmado } from '../utils/resumenBultosArmado';
 import EstadoBultosArmado from "../components/EstadoBultosArmado";
 import ModalObservacionArmado from '../modales/ModalObservacionArmado';
 import SelectorCentroArmado from '../components/SelectorCentroArmado';
+import ModalSerieRegistrada from '../components/ModalSerieRegistrada';
 import "./ArmadoTecnico.css";
 
 const estadosOptions = [
@@ -849,6 +850,12 @@ const ArmadoTecnico = () => {
     const [equipos, setEquipos] = useState([]);
     const [loadingPlanilla, setLoadingPlanilla] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [conflictoSerie, setConflictoSerie] = useState(null);
+    const [guardandoEquipo, setGuardandoEquipo] = useState(false);
+    const guardadoEquipoEnCurso = useRef(false);
+    const inputsSerie = useRef(new Map());
+    const planillaActivaRef = useRef(null);
+    planillaActivaRef.current = planillaOpen ? armadoActivo?.id_armado : null;
     const [participaciones, setParticipaciones] = useState([]);
     const [transferTecSel, setTransferTecSel] = useState("");
     const [transferObjetivoSel, setTransferObjetivoSel] = useState("");
@@ -2498,10 +2505,16 @@ const ArmadoTecnico = () => {
     };
 
     const handleGuardarEquipo = async (equipo) => {
+        if (guardadoEquipoEnCurso.current) return;
         if (!armadoActivo?.centro?.id_centro && !armadoActivo?.centro_id) {
             alert("Centro no disponible.");
             return;
         }
+        const armadoId = armadoActivo.id_armado;
+        const mostrarConflicto = (datos) => setConflictoSerie({ ...datos,
+            numero_serie: datos.numero_serie || String(equipo.numero_serie || '').trim(), input: inputsSerie.current.get(equipo.__idx) });
+        guardadoEquipoEnCurso.current = true;
+        setGuardandoEquipo(true);
         try {
             if (esEquipoPorCantidadNombre(equipo?.nombre)) {
                 const materialActual = obtenerMaterialPorNombre(equipo.nombre) || {};
@@ -2551,13 +2564,9 @@ const ArmadoTecnico = () => {
                     ...(excludeId ? { exclude_equipo_id: excludeId } : {}),
                     ...(centroActual ? { centro_id: centroActual } : {})
                 });
+                if (planillaActivaRef.current !== armadoId) return;
                 if (validacion?.duplicado) {
-                    const centroDup = validacion?.equipo?.centro_nombre || "otro centro";
-                    const equipoDup = validacion?.equipo?.nombre || "equipo";
-                    alert(
-                        `La serie ${serie} ya esta registrada en ${centroDup} (${equipoDup}).\n` +
-                        "No se puede guardar en este armado. Solicita el cambio al responsable."
-                    );
+                    mostrarConflicto(validacion);
                     return;
                 }
             }
@@ -2591,11 +2600,20 @@ const ArmadoTecnico = () => {
             setEditingId(null);
         } catch (err) {
             console.error("Error al guardar equipo:", err);
+            if (planillaActivaRef.current !== armadoId) return;
+            if (err?.response?.data?.duplicado && err?.response?.status === 409) {
+                mostrarConflicto(err.response.data);
+                return;
+            }
             const msg =
+                err?.response?.data?.error ||
                 err?.response?.data?.message ||
                 err?.response?.data?.detail ||
                 (err?.response?.status === 409 ? "Ya existe un equipo con ese nombre." : "No se pudo guardar el equipo.");
             alert(msg);
+        } finally {
+            guardadoEquipoEnCurso.current = false;
+            setGuardandoEquipo(false);
         }
     };
 
@@ -2680,6 +2698,7 @@ const ArmadoTecnico = () => {
 
     return (
         <div className="container-fluid armado-page">
+            {conflictoSerie && <ModalSerieRegistrada conflicto={conflictoSerie} onClose={() => setConflictoSerie(null)} />}
             <div className="d-flex align-items-center justify-content-between flex-wrap mb-3 responsive-header">
                 <div>
                     <p className="text-muted mb-1">Armado tecnico</p>
@@ -3193,6 +3212,9 @@ const ArmadoTecnico = () => {
                                                                         ) : (
                                                                             <input
                                                                                 className="form-control"
+                                                                                aria-label={`Numero de serie de ${eq.nombre}`}
+                                                                                ref={(input) => { if (input) inputsSerie.current.set(eq.__idx, input); else inputsSerie.current.delete(eq.__idx); }}
+                                                                                disabled={guardandoEquipo}
                                                                                 value={eq.numero_serie || ""}
                                                                                 onChange={(e) =>
                                                                                     handleEquipoChange(eq.__idx, "numero_serie", e.target.value)
@@ -3242,11 +3264,13 @@ const ArmadoTecnico = () => {
                                                                                         className="btn btn-sm btn-primary mr-2"
                                                                                         onClick={() => handleGuardarEquipo(eq)}
                                                                                         aria-label={`Guardar equipo ${eq.nombre}`}
+                                                                                        disabled={guardandoEquipo}
                                                                                     >
                                                                                         <i className="fas fa-save" />
                                                                                     </button>
                                                                                     <button
                                                                                         className="btn btn-sm btn-secondary"
+                                                                                        disabled={guardandoEquipo}
                                                                                         onClick={() => {
                                                                                             setEditingId(null);
                                                                                             recargarPlanilla();

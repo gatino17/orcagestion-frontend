@@ -1,0 +1,17 @@
+.serie-registrada-overlay { position: fixed; inset: 0; z-index: 1250; display: grid; place-items: center; padding: 16px; background: rgba(15, 23, 42, .5); }
+.serie-registrada-modal { width: min(490px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 18px; background: #fff; color: #263c51; box-shadow: 0 24px 70px rgba(15, 23, 42, .28); }
+.serie-registrada-header { display: flex; align-items: center; gap: 11px; padding: 18px 22px; border-bottom: 1px solid #f4e2c2; background: linear-gradient(110deg, #fff5df, #fffaf1); }
+.serie-registrada-header h5 { font-size: 1.1rem; font-weight: 700; margin: 0; color: #8c4f0b; }
+.serie-registrada-icono { display: grid; place-items: center; flex-shrink: 0; width: 35px; height: 35px; border-radius: 11px; background: #ffebbb; color: #b26a0d; }
+.serie-registrada-cerrar { margin-left: auto; padding: 5px; border: 0; background: transparent; color: #7f735e; font-size: 1.6rem; line-height: 1; }
+.serie-registrada-body { padding: 20px 22px; overflow-y: auto; font-size: .88rem; }
+.serie-registrada-body p { margin: 0 0 15px; line-height: 1.6; }
+.serie-registrada-numero { display: flex; flex-direction: column; gap: 4px; padding: 12px 15px; border: 1px solid #d7e7f7; border-radius: 10px; background: #f3f8fe; }
+.serie-registrada-numero span, .serie-registrada-detalle dt { color: #637c92; font-size: .73rem; font-weight: 600; }
+.serie-registrada-numero strong { color: #145d9e; font-size: 1.2rem; letter-spacing: .025em; overflow-wrap: anywhere; }
+.serie-registrada-detalle { margin: 15px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.serie-registrada-detalle dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.serie-registrada-body small { display: block; font-size: .75rem; line-height: 1.6; color: #728497; }
+.serie-registrada-footer { display: flex; justify-content: flex-end; padding: 14px 22px; border-top: 1px solid #e7edf4; background: #f8fafc; }
+.serie-registrada-overlay button:focus-visible { outline: 3px solid #87b8e7; outline-offset: 3px; }
+@media (max-width: 420px) { .serie-registrada-header, .serie-registrada-body, .serie-registrada-footer { padding-left: 16px; padding-right: 16px; } .serie-registrada-detalle { grid-template-columns: minmax(0, 1fr); } }

@@ -1,6 +1,7 @@
 export const detalleListoParaEntrega = (orden, detalle) =>
   String(orden?.estado || '').toLowerCase() === 'cerrado' &&
   String(detalle?.resultado || '').trim().toLowerCase() === 'operativo' &&
+  !detalle?.tiene_revision_posterior &&
   (!detalle?.estado_asignacion || detalle.estado_asignacion === 'en_bodega') &&
   !detalle?.disponible_bodega;
 
@@ -39,6 +40,6 @@ export const obtenerEntregasRevisionEnBodega = (ordenes = []) =>
   obtenerUltimosDetallesRevision(ordenes).filter(({ orden, detalle }) => {
     // A past delivery does not mean the equipment is still in warehouse custody.
     const asignacion = String(detalle.estado_asignacion || '').trim().toLowerCase();
-    return String(orden.estado || '').toLowerCase() !== 'anulado' && detalle.disponible_bodega &&
+    return !detalle.tiene_revision_posterior && String(orden.estado || '').toLowerCase() !== 'anulado' && detalle.disponible_bodega &&
       (!asignacion || asignacion === 'en_bodega');
   });

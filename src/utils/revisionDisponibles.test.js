@@ -3,6 +3,13 @@ import { detalleListoParaEntrega, obtenerDisponiblesRevision, obtenerEntregasRev
 const detalle = (id, cambios = {}) => ({ id_revision_detalle: id, equipo_nombre: 'PC', numero_serie: `SERIE${id}`, resultado: 'operativo', disponible_bodega: false, ...cambios });
 const orden = (id, detalles, cambios = {}) => ({ id_revision_orden: id, estado: 'cerrado', area: 'pc', detalles, ...cambios });
 
+test('la marca del backend impide ofrecer un equipo con revision posterior no visible para su departamento', () => {
+  const equipo = detalle(1, { tiene_revision_posterior: true });
+  expect(detalleListoParaEntrega(orden(1, [equipo]), equipo)).toBe(false);
+  expect(obtenerDisponiblesRevision([orden(1, [equipo])])).toEqual([]);
+  expect(obtenerEntregasRevisionEnBodega([orden(1, [{ ...equipo, disponible_bodega: true }])])).toEqual([]);
+});
+
 test.each(['asignado_armado', 'asignado_tecnico'])('una entrega historica no aparece en bodega si esta %s', (estado_asignacion) => {
   const equipo = detalle(15, { numero_serie: '241050016', bodega_equipo_id: 5, disponible_bodega: true, estado_asignacion });
   expect(obtenerEntregasRevisionEnBodega([orden(12, [equipo])])).toEqual([]);

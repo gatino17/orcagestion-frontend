@@ -25,7 +25,7 @@ export default function RevisionEquiposDisponibles({ filas, loading, error, onAc
       setMensaje(`Equipo ${detalle.numero_serie || detalle.equipo_nombre} entregado a bodega.`);
       await onActualizar();
     } catch (e) {
-      onError(e?.response?.data?.error || 'No se pudo entregar el equipo. Se comprobara su estado automaticamente.');
+      onError(e?.response?.data?.error || 'No se pudo entregar el equipo. Reintenta para comprobar su estado.');
     } finally {
       ocupado.current = false;
       setEntregando('');

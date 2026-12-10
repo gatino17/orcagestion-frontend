@@ -3,6 +3,7 @@ import { jwtDecode } from "jwt-decode";
 import { useSearchParams } from 'react-router-dom';
 import RevisionEquiposNav from '../components/RevisionEquiposNav';
 import RevisionEquiposDisponibles from '../components/RevisionEquiposDisponibles';
+import useRevisionEquiposRealtime from '../hooks/useRevisionEquiposRealtime';
 import { obtenerDisponiblesRevision, obtenerEntregasRevisionEnBodega, ordenListaParaEntrega } from '../utils/revisionDisponibles';
 import {
   actualizarOrdenRevisionEquipos,
@@ -19,6 +20,12 @@ const AREAS = [
 ];
 
 const normalizarBusqueda = (valor) => String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const obtenerRolRevision = () => {
+  try {
+    const token = localStorage.getItem('token');
+    return token ? normalizarBusqueda(jwtDecode(token).rol).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ') : '';
+  } catch { return ''; }
+};
 const fechaEnRango = (valor, rango) => {
   if (!rango.inicio && !rango.fin) return true;
   const fecha = valor ? new Date(valor) : null;
@@ -386,7 +393,7 @@ export default function RevisionEquipos() {
   const [errorBandeja, setErrorBandeja] = useState('');
   const [entregaEnCurso, setEntregaEnCurso] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [filtroArea, setFiltroArea] = useState("");
+  const [filtroAreaSeleccionada, setFiltroArea] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroEstadoEquipo, setFiltroEstadoEquipo] = useState("");
   const [filtroPeriodo, setFiltroPeriodo] = useState("todos");
@@ -397,20 +404,23 @@ export default function RevisionEquipos() {
   const [verMasFallas, setVerMasFallas] = useState(false);
   const [paginaBandeja, setPaginaBandeja] = useState(1);
   const [ordenesPorPagina, setOrdenesPorPagina] = useState(10);
-  const [rolUsuario, setRolUsuario] = useState("");
+  const [rolUsuario] = useState(obtenerRolRevision);
+  const areaRestringida = rolUsuario === 'departamento energia' ? 'energia' : '';
+  const filtroArea = areaRestringida || filtroAreaSeleccionada;
 
   const [ordenDetalle, setOrdenDetalle] = useState(null);
   const [modoDetalle, setModoDetalle] = useState('ver');
   const [showDetalle, setShowDetalle] = useState(false);
   const cargaEnCurso = useRef(false);
-  const refrescoSuspendido = useRef(false);
-  refrescoSuspendido.current = showDetalle || guardando || entregaEnCurso;
+  const recargaPendiente = useRef(false);
+  const bandejaCargada = useRef(false);
 
   useEffect(() => {
     if (!/^[1-9][0-9]*$/.test(ordenSolicitada || '')) return;
     let activo = true;
     obtenerOrdenRevisionEquipos(Number(ordenSolicitada)).then((row) => {
       if (!activo || !row) return;
+      if (areaRestringida && row.area !== areaRestringida) throw new Error('Orden de otro departamento');
       const checklistBuilt = buildChecklistDefault(row.checklist_items || [], null, row.area || '');
       setOrdenDetalle({ ...row, checklist_template: checklistBuilt.templateId, checklist_items: checklistBuilt.items,
         detalles: (row.detalles || []).map((detalle) => ({ ...detalle, resultado: normalizeResultado(detalle.resultado) })) });
@@ -418,59 +428,50 @@ export default function RevisionEquipos() {
       setShowDetalle(true);
     }).catch(() => { if (activo) alert('No se pudo abrir la orden solicitada.'); });
     return () => { activo = false; };
-  }, [ordenSolicitada]);
+  }, [ordenSolicitada, areaRestringida]);
 
   const cargarBandeja = useCallback(async () => {
-    if (cargaEnCurso.current) return;
-    cargaEnCurso.current = true;
-    setLoading(true);
-    setErrorBandeja('');
+    if (cargaEnCurso.current) {
+      recargaPendiente.current = true;
+      return cargaEnCurso.current;
+    }
+    if (!bandejaCargada.current) setLoading(true);
+    const cargar = async () => {
+      do {
+        recargaPendiente.current = false;
+        try {
+          // The API enforces department access; admins retain the global asset history.
+          const rows = await obtenerOrdenesRevisionEquipos();
+          const nuevas = Array.isArray(rows) ? rows.filter((row) => !areaRestringida || row.area === areaRestringida) : [];
+          setOrdenes((actuales) => JSON.stringify(actuales) === JSON.stringify(nuevas) ? actuales : nuevas);
+          setErrorBandeja('');
+        } catch (error) {
+          setErrorBandeja('No se pudieron actualizar los equipos. Reintenta para comprobar su estado antes de otra entrega.');
+        } finally {
+          bandejaCargada.current = true;
+          setLoading(false);
+        }
+      } while (recargaPendiente.current);
+    };
+    cargaEnCurso.current = cargar();
     try {
-      // Load every order so the latest review of an asset determines availability.
-      const rows = await obtenerOrdenesRevisionEquipos();
-      const nuevas = Array.isArray(rows) ? rows : [];
-      setOrdenes((actuales) => JSON.stringify(actuales) === JSON.stringify(nuevas) ? actuales : nuevas);
-    } catch (error) {
-      setErrorBandeja('No se pudieron actualizar los equipos. Se reintentara automaticamente antes de permitir otra entrega.');
+      await cargaEnCurso.current;
     } finally {
       cargaEnCurso.current = false;
-      setLoading(false);
     }
-  }, []);
+  }, [areaRestringida]);
+
+  useRevisionEquiposRealtime({ recargar: cargarBandeja, suspendido: showDetalle || guardando || entregaEnCurso,
+    ordenes, area: areaRestringida });
 
   useEffect(() => {
     cargarBandeja();
   }, [cargarBandeja]);
 
-  useEffect(() => {
-    const actualizar = () => {
-      if (document.visibilityState === 'hidden' || refrescoSuspendido.current) return;
-      cargarBandeja();
-    };
-    const intervalo = window.setInterval(actualizar, 30000);
-    window.addEventListener('focus', actualizar);
-    document.addEventListener('visibilitychange', actualizar);
-    return () => {
-      window.clearInterval(intervalo);
-      window.removeEventListener('focus', actualizar);
-      document.removeEventListener('visibilitychange', actualizar);
-    };
-  }, [cargarBandeja]);
-
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) return;
-    try {
-      const decoded = jwtDecode(token);
-      setRolUsuario(String(decoded?.rol || "").toLowerCase());
-    } catch {
-      setRolUsuario("");
-    }
-  }, []);
-
   const abrirDetalle = async (idOrden, modo = 'ver') => {
     try {
       const row = await obtenerOrdenRevisionEquipos(idOrden);
+      if (areaRestringida && row?.area !== areaRestringida) throw new Error('Orden de otro departamento');
       const checklistBuilt = buildChecklistDefault(row?.checklist_items || [], null, row?.area || "");
       setOrdenDetalle(
         row
@@ -731,7 +732,8 @@ export default function RevisionEquipos() {
       <header className="revision-heading mb-3">
         <div><h4 className="mb-1">Revision de equipos</h4><small className="text-muted">Diagnostico y entrega por departamento</small></div>
         <div className="revision-departamentos" role="group" aria-label="Departamento">
-          {[{ value: '', label: 'Todos' }, ...AREAS].map((a) => <button type="button" key={a.value}
+          {areaRestringida ? <span className="badge badge-primary px-3 py-2" aria-label="Departamento permitido">Energia</span> :
+          [{ value: '', label: 'Todos' }, ...AREAS].map((a) => <button type="button" key={a.value}
             className={`btn btn-sm ${filtroArea === a.value ? 'btn-primary' : 'btn-outline-secondary'}`}
             aria-pressed={filtroArea === a.value} onClick={() => setFiltroArea(a.value)}>{a.label}</button>)}
         </div>
@@ -774,7 +776,9 @@ export default function RevisionEquipos() {
           <small className="text-muted d-block mt-2">{tabEstado === 'disponibles' ? 'Fecha de finalizacion' : tabEstado === 'historial' ? 'Fecha de devolucion o cierre' : 'Fecha de ingreso'} / Las ordenes se crean desde Bodega retiros, accion Revisar.</small>
         </div>
       </div>
-      {errorBandeja && <div className="alert alert-danger" role="alert">{errorBandeja}</div>}
+      {errorBandeja && <div className="alert alert-danger" role="alert">{errorBandeja}
+        <button className="btn btn-sm btn-outline-danger ml-3" onClick={cargarBandeja}>Reintentar</button>
+      </div>}
       <div id="revision-vista-panel" aria-busy={loading}>
       {tabEstado === 'disponibles' ? <RevisionEquiposDisponibles filas={disponiblesFiltrados} loading={loading}
         error={errorBandeja} onActualizar={cargarBandeja} onError={setErrorBandeja} onAbrirOrden={abrirDetalle} onEntregaEnCurso={setEntregaEnCurso} /> : (

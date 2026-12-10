@@ -1,10 +1,19 @@
 import React, { act } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import RevisionEquipos from './RevisionEquipos';
 import * as api from '../api';
 
+const mockEventos = new Map();
+const mockSocket = {
+  on: jest.fn((nombre, handler) => mockEventos.set(nombre, handler)),
+  off: jest.fn((nombre) => mockEventos.delete(nombre)),
+  disconnect: jest.fn(),
+};
+jest.mock('socket.io-client', () => ({ io: jest.fn(() => mockSocket) }));
 jest.mock('../api', () => ({
+  API_BASE_URL: 'http://localhost:5000/api',
   obtenerOrdenesRevisionEquipos: jest.fn(), entregarDisponiblesRevisionABodega: jest.fn(),
   obtenerOrdenRevisionEquipos: jest.fn(), actualizarOrdenRevisionEquipos: jest.fn(), devolverOperativosRevisionABodega: jest.fn(),
 }));
@@ -15,6 +24,10 @@ const orden = (id, area, serie, cambios = {}) => ({ id_revision_orden: id, area,
 const datos = () => [orden(1, 'pc', 'PC-01'), orden(2, 'energia', 'UPS-02'), orden(3, 'camaras', 'CAM-03', { estado: 'en_revision' })];
 beforeEach(() => {
   jest.clearAllMocks();
+  mockEventos.clear();
+  io.mockReturnValue(mockSocket);
+  mockSocket.on.mockImplementation((nombre, handler) => mockEventos.set(nombre, handler));
+  mockSocket.off.mockImplementation((nombre) => mockEventos.delete(nombre));
   localStorage.clear();
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue(datos());
   window.confirm = jest.fn(() => true);
@@ -28,6 +41,91 @@ function Ubicacion() {
 const abrir = (ruta = '/revision-equipos') => render(<MemoryRouter initialEntries={[ruta]}><RevisionEquipos /><Ubicacion /></MemoryRouter>);
 const abrirDisponibles = () => abrir('/revision-equipos?vista=disponibles');
 const tablaActiva = () => screen.getByRole('table', { name: 'Bandeja de revision' });
+const notificarCambio = async (evento = {}) => {
+  await act(async () => {
+    mockEventos.get('revision_updated')(evento);
+    await new Promise((resolve) => setTimeout(resolve, 220));
+  });
+};
+
+const sesionRol = (rol) => localStorage.setItem('token', `e30.${btoa(JSON.stringify({ rol, paginas: ['revision_equipos'] }))}.test`);
+
+test('Departamento Energia solo muestra Energia desde el primer render y limita todas las vistas y contadores', async () => {
+  sesionRol('departamento energia');
+  const historiaEnergia = orden(5, 'energia', 'HIST-ENERGIA'); historiaEnergia.detalles[0].disponible_bodega = true;
+  const historiaPC = orden(6, 'pc', 'HIST-PC'); historiaPC.detalles[0].disponible_bodega = true;
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([...datos(), orden(4, 'energia', 'REV-ENERGIA', { estado: 'en_revision' }), historiaEnergia, historiaPC]);
+  abrir();
+  expect(screen.getByLabelText('Departamento permitido').textContent).toBe('Energia');
+  for (const nombre of ['Todos', 'PC', 'Camaras']) expect(screen.queryByRole('button', { name: nombre, exact: true })).toBeNull();
+  await screen.findByText('#4');
+  for (const nombre of ['En revision', 'Disponibles', 'Historial']) {
+    expect(screen.getByRole('button', { name: nombre, exact: true }).textContent).toMatch(/1 (ordenes|equipos)/);
+  }
+  expect(screen.queryByText('CAM-03')).toBeNull();
+  expect(screen.queryByText('HIST-PC')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Disponibles', exact: true }));
+  expect(screen.getByText('UPS-02')).toBeTruthy();
+  expect(screen.queryByText('PC-01')).toBeNull();
+  expect(screen.getByLabelText('Total de equipos disponibles').textContent).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Historial', exact: true }));
+  expect(within(screen.getByRole('table', { name: 'Historial de revisiones' })).getByText('#5')).toBeTruthy();
+  expect(screen.queryByText('#6')).toBeNull();
+});
+
+test('Departamento Energia no mezcla equipos con falla ni entregas recientes de otros departamentos', async () => {
+  sesionRol('departamento energia');
+  const devueltos = ['energia', 'pc', 'camaras'].map((area, indice) => {
+    const item = orden(indice + 10, area, `DEVUELTO-${area}`); item.detalles[0].disponible_bodega = true; return item;
+  });
+  const fallas = ['energia', 'pc', 'camaras'].map((area, indice) => {
+    const item = orden(indice + 20, area, `FALLA-${area}`); item.detalles[0].resultado = 'requiere_repuesto'; return item;
+  });
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([...devueltos, ...fallas]);
+  abrir();
+  await within(tablaActiva()).findByText('#20');
+  expect(screen.getByLabelText('Total de equipos entregados a bodega').textContent).toBe('1');
+  expect(screen.getByLabelText('Total de equipos con falla o repuesto pendiente').textContent).toBe('1');
+  for (const serie of ['DEVUELTO-pc', 'DEVUELTO-camaras', 'FALLA-pc', 'FALLA-camaras']) expect(screen.queryByText(serie)).toBeNull();
+});
+
+test.each([1, 3])('Departamento Energia no abre la orden ajena #%s por enlace directo aunque una API antigua la devolviese', async (id) => {
+  sesionRol('departamento energia');
+  api.obtenerOrdenRevisionEquipos.mockResolvedValue(datos().find((item) => item.id_revision_orden === id));
+  abrir(`/revision-equipos?orden=${id}`);
+  await waitFor(() => expect(window.alert).toHaveBeenCalledWith('No se pudo abrir la orden solicitada.'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('Departamento Energia puede ver y editar el detalle de su propia orden', async () => {
+  sesionRol('departamento energia');
+  api.obtenerOrdenRevisionEquipos.mockResolvedValue(datos()[1]);
+  abrirDisponibles(); await screen.findByText('UPS-02');
+  fireEvent.click(screen.getByRole('button', { name: 'Editar revision #2' }));
+  expect(await screen.findByText('Orden de revision #2')).toBeTruthy();
+  expect(screen.getByText('Editar revision', { exact: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Guardar diagnostico/ })).toBeTruthy();
+});
+
+test('el admin conserva los filtros y equipos de todos los departamentos', async () => {
+  sesionRol('admin');
+  abrirDisponibles(); await screen.findByText('PC-01');
+  for (const nombre of ['Todos', 'PC', 'Camaras', 'Energia']) expect(screen.getByRole('button', { name: nombre, exact: true })).toBeTruthy();
+  expect(screen.getByText('UPS-02')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'En revision', exact: true }));
+  expect(within(tablaActiva()).getByText('#3')).toBeTruthy();
+});
+
+test('actualizacion automatica del departamento no introduce equipos de PC ni Camaras', async () => {
+  sesionRol('departamento energia');
+  abrirDisponibles(); await screen.findByText('UPS-02');
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([...datos(), orden(8, 'pc', 'PC-NUEVO')]);
+  await notificarCambio();
+  await waitFor(() => expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2));
+  expect(screen.getByText('UPS-02')).toBeTruthy();
+  expect(screen.queryByText('PC-NUEVO')).toBeNull();
+  expect(screen.queryByText('PC-01')).toBeNull();
+});
 
 test('tres tarjetas cambian de vista dentro de la misma pagina, sin enlaces ni nuevas cargas', async () => {
   abrir();
@@ -111,10 +209,10 @@ test('error de entrega conserva el equipo y bloquea mas entregas hasta actualiza
   api.entregarDisponiblesRevisionABodega.mockRejectedValue({ response: { data: { error: 'Equipo ya entregado' } } });
   abrirDisponibles(); await screen.findByText('PC-01');
   fireEvent.click(screen.getAllByRole('button', { name: 'Entregar a bodega' })[0]);
-  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Equipo ya entregado');
+  expect((await screen.findByRole('alert')).textContent).toContain('Equipo ya entregado');
   expect(screen.getByText('PC-01')).toBeTruthy();
   expect(screen.getAllByRole('button', { name: 'Entregar a bodega' })[0].disabled).toBe(true);
-  fireEvent.focus(window);
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Entregar a bodega' })[0].disabled).toBe(false));
 });
@@ -178,7 +276,7 @@ test('no permite cambiar de vista ni refrescar automaticamente durante una entre
 test('una carga fallida posterior conserva la tabla pero bloquea la entrega', async () => {
   abrirDisponibles(); await screen.findByText('PC-01');
   api.obtenerOrdenesRevisionEquipos.mockRejectedValue(new Error('Sin red'));
-  fireEvent.focus(window);
+  await notificarCambio();
   await screen.findByRole('alert');
   expect(screen.getByText('PC-01')).toBeTruthy();
   expect(screen.getAllByRole('button', { name: 'Entregar a bodega' }).every((boton) => boton.disabled)).toBe(true);
@@ -241,23 +339,27 @@ test('departamentos aparecen en el encabezado y no hay boton Actualizar', async 
   expect(screen.queryByRole('button', { name: 'Actualizar' })).toBeNull();
 });
 
-test('consulta automaticamente cada 30 segundos y limpia el intervalo al salir', async () => {
+test('no consulta periodicamente ni por recibir foco sin cambios y limpia la suscripcion al salir', async () => {
   jest.useFakeTimers();
   const { unmount } = abrir();
   await act(async () => { jest.advanceTimersByTime(0); });
   expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
-  await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2);
+  fireEvent.focus(window);
+  await act(async () => { jest.advanceTimersByTime(300000); });
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
+  act(() => { mockEventos.get('revision_updated')({}); });
   unmount();
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2);
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
+  expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+  expect(mockEventos.size).toBe(0);
 });
 
 test('al volver a la pestana recupera cambios sin perder el departamento seleccionado', async () => {
   abrirDisponibles(); await screen.findByText('PC-01');
   fireEvent.click(screen.getByRole('button', { name: 'PC', exact: true }));
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue([...datos(), orden(4, 'pc', 'PC-NUEVO')]);
-  fireEvent.focus(window);
+  await notificarCambio();
   expect(await screen.findByText('PC-NUEVO')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'PC', exact: true }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByText('UPS-02')).toBeNull();
@@ -277,10 +379,49 @@ test('sin cambios de datos la actualizacion automatica conserva la pagina de dis
   abrirDisponibles(); await screen.findByText('SERIE-17');
   fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
   expect(await screen.findByText('SERIE-01')).toBeTruthy();
-  fireEvent.focus(window);
+  await notificarCambio();
   await waitFor(() => expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByRole('region', { name: 'Equipos disponibles' }).textContent).not.toMatch(/Actualizando/));
   expect(screen.getByText('SERIE-01')).toBeTruthy();
+});
+
+test('actualiza silenciosamente por eventos sin sustituir el contador ni ocultar la tabla', async () => {
+  abrirDisponibles(); await screen.findByText('PC-01');
+  let resolver;
+  api.obtenerOrdenesRevisionEquipos.mockReturnValueOnce(new Promise((resolve) => { resolver = resolve; }));
+  await notificarCambio();
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText('Total de equipos disponibles').textContent).toBe('2');
+  expect(screen.getByText('PC-01')).toBeTruthy();
+  expect(screen.queryByText('Actualizando...')).toBeNull();
+  await act(async () => { resolver(datos()); });
+});
+
+test('un aviso durante una edicion se aplica al cerrar el modal sin alterar el formulario', async () => {
+  api.obtenerOrdenRevisionEquipos.mockResolvedValue(datos()[0]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  fireEvent.click(screen.getByRole('button', { name: 'Editar revision #1' }));
+  await screen.findByText('Orden de revision #1');
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([datos()[1]]);
+  await notificarCambio();
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar', exact: true }));
+  await waitFor(() => expect(screen.queryByText('PC-01')).toBeNull());
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('UPS-02')).toBeTruthy();
+});
+
+test('un aviso mientras carga la lista inicial provoca otra lectura para no perder el cambio', async () => {
+  let resolver;
+  api.obtenerOrdenesRevisionEquipos.mockReturnValueOnce(new Promise((resolve) => { resolver = resolve; }));
+  abrirDisponibles();
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([...datos(), orden(9, 'pc', 'PC-RECIENTE')]);
+  await notificarCambio();
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
+  await act(async () => { resolver(datos()); });
+  expect(await screen.findByText('PC-RECIENTE')).toBeTruthy();
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(2);
 });
 
 test('resumenes cuentan todos los equipos, no solo las diez filas visibles', async () => {
@@ -398,7 +539,7 @@ test('al actualizar deja de mostrar en entregas los equipos que ya fueron asigna
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue([devuelta]);
   abrir(); await waitFor(() => expect(screen.getByLabelText('Total de equipos entregados a bodega').textContent).toBe('1'));
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue([{ ...devuelta, detalles: [{ ...devuelta.detalles[0], estado_asignacion: 'asignado_tecnico' }] }]);
-  fireEvent.focus(window);
+  await notificarCambio();
   await waitFor(() => expect(screen.getByLabelText('Total de equipos entregados a bodega').textContent).toBe('0'));
 });
 
