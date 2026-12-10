@@ -40,6 +40,19 @@ test('consulta disponibilidad actual y muestra colores, etiquetas y contadores p
   expect(screen.queryByRole('option', { name: 'Admin' })).not.toBeInTheDocument();
 });
 
+test('muestra reservados con destino pero no permite asignarlos a otro tecnico', async () => {
+  const reservado = equipo(5, 'reservado');
+  reservado.disponibilidad_asignacion.motivo = 'Reservado para Chidhuapi / Armado #27';
+  api.obtenerInventarioBodegaEquipos.mockResolvedValue([equipo(1), reservado]);
+  await abrir();
+  expect(screen.getByRole('radio', { name: /SERIE-5/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /Reservados 1/ }));
+  expect(screen.queryByRole('radio', { name: /SERIE-1/ })).toBeNull();
+  expect(screen.getByRole('radio', { name: /SERIE-5/ })).toHaveClass('estado-reservado');
+  fireEvent.change(screen.getByLabelText('Buscar equipo'), { target: { value: 'Chidhuapi' } });
+  expect(screen.getByRole('radio', { name: /SERIE-5/ })).toBeInTheDocument();
+});
+
 test('solo permite elegir equipos listos y requiere tecnico para confirmar', async () => {
   await abrir();
   [2, 3, 4].forEach((id) => expect(screen.getByRole('radio', { name: new RegExp(`SERIE-${id}`) })).toBeDisabled());

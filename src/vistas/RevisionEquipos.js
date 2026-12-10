@@ -3,8 +3,13 @@ import { jwtDecode } from "jwt-decode";
 import { useSearchParams } from 'react-router-dom';
 import RevisionEquiposNav from '../components/RevisionEquiposNav';
 import RevisionEquiposDisponibles from '../components/RevisionEquiposDisponibles';
+import TerrenosPendientesRevision from '../components/TerrenosPendientesRevision';
+import ArmadosPendientesRevision from '../components/ArmadosPendientesRevision';
+import ModalReservaEquipoRevision from '../components/ModalReservaEquipoRevision';
+import useArmadosPendientesRevision from '../hooks/useArmadosPendientesRevision';
+import useTerrenosPendientesRevision from '../hooks/useTerrenosPendientesRevision';
 import useRevisionEquiposRealtime from '../hooks/useRevisionEquiposRealtime';
-import { obtenerDisponiblesRevision, obtenerEntregasRevisionEnBodega, ordenListaParaEntrega } from '../utils/revisionDisponibles';
+import { obtenerDisponiblesRevision, obtenerEntregasRevisionEnBodega, obtenerReservasPorTrabajoRevision, ordenListaParaEntrega } from '../utils/revisionDisponibles';
 import {
   actualizarOrdenRevisionEquipos,
   devolverOperativosRevisionABodega,
@@ -392,6 +397,8 @@ export default function RevisionEquipos() {
   const [loading, setLoading] = useState(true);
   const [errorBandeja, setErrorBandeja] = useState('');
   const [entregaEnCurso, setEntregaEnCurso] = useState(false);
+  const [atajoReserva, setAtajoReserva] = useState(null);
+  const [mensajeReserva, setMensajeReserva] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [filtroAreaSeleccionada, setFiltroArea] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
@@ -461,8 +468,11 @@ export default function RevisionEquipos() {
     }
   }, [areaRestringida]);
 
-  useRevisionEquiposRealtime({ recargar: cargarBandeja, suspendido: showDetalle || guardando || entregaEnCurso,
-    ordenes, area: areaRestringida });
+  const terrenos = useTerrenosPendientesRevision(tabEstado === 'disponibles');
+  const armados = useArmadosPendientesRevision(tabEstado === 'disponibles');
+  useRevisionEquiposRealtime({ recargar: cargarBandeja, suspendido: showDetalle || guardando || entregaEnCurso || !!atajoReserva,
+    ordenes, area: areaRestringida, recargarTerrenos: terrenos.actualizar, terrenosActivos: tabEstado === 'disponibles',
+    recargarArmados: armados.actualizar, armadosActivos: tabEstado === 'disponibles' });
 
   useEffect(() => {
     cargarBandeja();
@@ -573,6 +583,16 @@ export default function RevisionEquipos() {
 
   const disponibles = useMemo(() => obtenerDisponiblesRevision(ordenes), [ordenes]);
   const ordenesDepartamento = useMemo(() => ordenes.filter((o) => !filtroArea || o.area === filtroArea), [ordenes, filtroArea]);
+  const equiposLibresTrabajo = useMemo(() => disponibles.filter(({ orden, detalle }) => !detalle.reserva && (!filtroArea || orden.area === filtroArea))
+    .map(({ id, orden, detalle }) => ({ id, ordenId: orden.id_revision_orden, detalleId: detalle.id_revision_detalle,
+      nombre: detalle.equipo_nombre, serie: detalle.numero_serie, codigo: detalle.codigo, area: orden.area })), [disponibles, filtroArea]);
+  const reservasPorTrabajo = useMemo(() => obtenerReservasPorTrabajoRevision(ordenesDepartamento), [ordenesDepartamento]);
+  const atajosTrabajo = {
+    equiposLibres: equiposLibresTrabajo.length, reservasPorTrabajo, ocupado: loading || entregaEnCurso,
+    errorEquipos: errorBandeja,
+    onReservar: (trabajo) => { setMensajeReserva(''); setAtajoReserva({ trabajo, consulta: false }); },
+    onVerReservas: (trabajo) => setAtajoReserva({ trabajo, consulta: true }),
+  };
   const cantidadesVistas = useMemo(() => ({
     activas: ordenesDepartamento.filter((o) => !esOrdenHistorica(o) && !ordenListaParaEntrega(o)).length,
     disponibles: disponibles.filter(({ orden }) => !filtroArea || orden.area === filtroArea).length,
@@ -668,7 +688,8 @@ export default function RevisionEquipos() {
     if (rangoInvalido || (filtroArea && orden.area !== filtroArea)) return false;
     if (!fechaEnRango(orden.fecha_cierre || detalle.updated_at || orden.fecha_asignacion, rangoFechas)) return false;
     return normalizarBusqueda([orden.id_revision_orden, orden.area, orden.asignado_nombre, orden.centro?.nombre,
-      orden.cliente?.nombre, detalle.equipo_nombre, detalle.numero_serie, detalle.codigo, detalle.diagnostico].join(' ')).includes(normalizarBusqueda(filtroTexto));
+      orden.cliente?.nombre, detalle.equipo_nombre, detalle.numero_serie, detalle.codigo, detalle.diagnostico,
+      detalle.reserva?.centro, detalle.reserva?.etiqueta].join(' ')).includes(normalizarBusqueda(filtroTexto));
   }), [disponibles, filtroArea, filtroTexto, rangoFechas, rangoInvalido]);
 
   const ordenesFiltradas = useMemo(() => {
@@ -739,6 +760,17 @@ export default function RevisionEquipos() {
         </div>
       </header>
       <RevisionEquiposNav vista={tabEstado} onChange={cambiarVista} cantidades={cantidadesVistas} disabled={entregaEnCurso} />
+      {tabEstado === 'disponibles' && <section className="revision-solicitudes" aria-label="Armados y mantenciones pendientes">
+        <ArmadosPendientesRevision {...armados} {...atajosTrabajo} />
+        <TerrenosPendientesRevision {...terrenos} {...atajosTrabajo} />
+      </section>}
+      {mensajeReserva && tabEstado === 'disponibles' && <div className="alert alert-success" role="status">{mensajeReserva}</div>}
+      {atajoReserva && <ModalReservaEquipoRevision trabajo={atajoReserva.trabajo} consulta={atajoReserva.consulta}
+        equipos={equiposLibresTrabajo} reservasTrabajo={reservasPorTrabajo.get(`${atajoReserva.trabajo.tipo}:${Number(atajoReserva.trabajo.id)}`) || []}
+        loading={loading} errorConsulta={errorBandeja} onClose={() => setAtajoReserva(null)} onGuardado={async () => {
+          setAtajoReserva(null); setMensajeReserva('Equipo reservado para el trabajo seleccionado. No se registro una entrega fisica.');
+          await cargarBandeja();
+        }} />}
       <div className="card shadow-sm border-0 mb-3 revision-filtros-card">
         <div className="card-body">
           <div className="revision-filtros-principales">
@@ -781,7 +813,9 @@ export default function RevisionEquipos() {
       </div>}
       <div id="revision-vista-panel" aria-busy={loading}>
       {tabEstado === 'disponibles' ? <RevisionEquiposDisponibles filas={disponiblesFiltrados} loading={loading}
-        error={errorBandeja} onActualizar={cargarBandeja} onError={setErrorBandeja} onAbrirOrden={abrirDetalle} onEntregaEnCurso={setEntregaEnCurso} /> : (
+        error={errorBandeja} onActualizar={cargarBandeja} onError={setErrorBandeja} onAbrirOrden={abrirDetalle} onEntregaEnCurso={setEntregaEnCurso}
+        armados={armados.armados} casos={terrenos.casos} loadingTrabajos={armados.loading || terrenos.loading} errorTrabajos={armados.error || terrenos.error}
+        onReservaGuardada={setMensajeReserva} /> : (
       <div className="card shadow-sm border-0">
         <div className="card-header revision-bandeja-header d-flex align-items-center flex-wrap" style={{ gap: 8 }}>
           <strong>

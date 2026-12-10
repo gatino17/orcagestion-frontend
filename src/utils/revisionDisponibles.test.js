@@ -1,7 +1,31 @@
 import { detalleListoParaEntrega, obtenerDisponiblesRevision, obtenerEntregasRevisionEnBodega, ordenListaParaEntrega } from './revisionDisponibles';
+import { obtenerReservasPorTrabajoRevision } from './revisionDisponibles';
 
 const detalle = (id, cambios = {}) => ({ id_revision_detalle: id, equipo_nombre: 'PC', numero_serie: `SERIE${id}`, resultado: 'operativo', disponible_bodega: false, ...cambios });
 const orden = (id, detalles, cambios = {}) => ({ id_revision_orden: id, estado: 'cerrado', area: 'pc', detalles, ...cambios });
+
+test('agrupa reservas por tipo e id sin juntar trabajos del mismo centro', () => {
+  const reserva = (id, tipo, destino) => ({ id_reserva: id, tipo, destino_id: destino, centro: 'Centro A' });
+  const mapa = obtenerReservasPorTrabajoRevision([orden(1, [detalle(1, { reserva: reserva(1, 'armado', 27) }),
+    detalle(2, { reserva: reserva(2, 'mantencion', 27) }), detalle(3, { reserva: reserva(3, 'armado', 28) })])]);
+  expect(mapa.get('armado:27').map((r) => r.reserva.id_reserva)).toEqual([1]);
+  expect(mapa.get('mantencion:27').map((r) => r.reserva.id_reserva)).toEqual([2]);
+  expect(mapa.get('armado:28').map((r) => r.reserva.id_reserva)).toEqual([3]);
+});
+
+test('cuenta cada reserva una vez y conserva la ubicacion de la revision mas reciente', () => {
+  const reserva = { id_reserva: 7, tipo: 'armado', destino_id: 27 };
+  const mapa = obtenerReservasPorTrabajoRevision([orden(1, [detalle(1, { reserva })]),
+    orden(2, [detalle(2, { reserva, disponible_bodega: true })])]);
+  expect(mapa.get('armado:27')).toHaveLength(1);
+  expect(mapa.get('armado:27')[0].detalle.disponible_bodega).toBe(true);
+});
+
+test('omite reservas canceladas o sin identificacion del destino', () => {
+  const mapa = obtenerReservasPorTrabajoRevision([orden(1, [detalle(1), detalle(2, { reserva: { id_reserva: 7, tipo: 'armado' } }),
+    detalle(3, { reserva: { id_reserva: 8, tipo: 'mantencion', destino_id: 1239, estado: 'cancelado' } })])]);
+  expect(mapa.size).toBe(0);
+});
 
 test('la marca del backend impide ofrecer un equipo con revision posterior no visible para su departamento', () => {
   const equipo = detalle(1, { tiene_revision_posterior: true });

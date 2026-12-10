@@ -110,3 +110,60 @@ test('al salir cancela avisos pendientes y desconecta todos los listeners', asyn
   expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
   expect(mockEventos.size).toBe(0);
 });
+
+test('avisos de armado se agrupan sin recargar equipos ni mantenciones', async () => {
+  const datos = props({ armadosActivos: true, recargarArmados: jest.fn().mockResolvedValue(),
+    terrenosActivos: true, recargarTerrenos: jest.fn().mockResolvedValue() });
+  renderHook(() => useRevisionEquiposRealtime(datos));
+  emitir('armado_updated', { armado_id: 27 }); emitir('armado_updated', { armado_id: 28 });
+  await avanzar();
+  expect(datos.recargarArmados).toHaveBeenCalledTimes(1);
+  expect(datos.recargar).not.toHaveBeenCalled();
+  expect(datos.recargarTerrenos).not.toHaveBeenCalled();
+});
+
+test('armados espera a disponibles, a cerrar la edicion y recupera cambios en reconexion', async () => {
+  const datos = props({ armadosActivos: false, recargarArmados: jest.fn().mockResolvedValue() });
+  const view = renderHook((valor) => useRevisionEquiposRealtime(valor), { initialProps: datos });
+  emitir('armado_updated', {}); await avanzar();
+  expect(datos.recargarArmados).not.toHaveBeenCalled();
+  view.rerender({ ...datos, armadosActivos: true, suspendido: true }); await avanzar();
+  expect(datos.recargarArmados).not.toHaveBeenCalled();
+  view.rerender({ ...datos, armadosActivos: true }); await avanzar();
+  expect(datos.recargarArmados).toHaveBeenCalledTimes(1);
+  emitir('disconnect'); emitir('connect'); await avanzar();
+  expect(datos.recargarArmados).toHaveBeenCalledTimes(2);
+});
+
+test('avisos de soporte y calendario actualizan solo las mantenciones sin recargar equipos', async () => {
+  const datos = props({ terrenosActivos: true, recargarTerrenos: jest.fn().mockResolvedValue() });
+  renderHook(() => useRevisionEquiposRealtime(datos));
+  emitir('soporte_updated', { id_soporte: 1 }); emitir('actividad_updated', { soporte_id: 1 });
+  await avanzar();
+  expect(datos.recargarTerrenos).toHaveBeenCalledTimes(1);
+  expect(datos.recargar).not.toHaveBeenCalled();
+  emitir('revision_updated', {}); await avanzar();
+  expect(datos.recargar).toHaveBeenCalledTimes(1);
+  expect(datos.recargarTerrenos).toHaveBeenCalledTimes(1);
+});
+
+test('no consulta mantenciones en otras vistas pero aplica cambios al entrar a disponibles', async () => {
+  const datos = props({ terrenosActivos: false, recargarTerrenos: jest.fn().mockResolvedValue() });
+  const view = renderHook((valor) => useRevisionEquiposRealtime(valor), { initialProps: datos });
+  emitir('soporte_updated', {}); await avanzar();
+  expect(datos.recargarTerrenos).not.toHaveBeenCalled();
+  view.rerender({ ...datos, terrenosActivos: true }); await avanzar();
+  expect(datos.recargarTerrenos).toHaveBeenCalledTimes(1);
+});
+
+test('los avisos de mantencion esperan mientras se edita y se recuperan al reconectar', async () => {
+  const datos = props({ suspendido: true, terrenosActivos: true, recargarTerrenos: jest.fn().mockResolvedValue() });
+  const view = renderHook((valor) => useRevisionEquiposRealtime(valor), { initialProps: datos });
+  emitir('soporte_updated', {}); await avanzar();
+  expect(datos.recargarTerrenos).not.toHaveBeenCalled();
+  view.rerender({ ...datos, suspendido: false }); await avanzar();
+  expect(datos.recargarTerrenos).toHaveBeenCalledTimes(1);
+  emitir('disconnect'); emitir('connect'); await avanzar();
+  expect(datos.recargarTerrenos).toHaveBeenCalledTimes(2);
+  expect(datos.recargar).toHaveBeenCalledTimes(1);
+});

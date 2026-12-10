@@ -43,6 +43,9 @@ import ModalCancelarDespacho from '../components/ModalCancelarDespacho';
 import { esDespachoCancelado } from '../utils/despachosArmado';
 import PanelDespachosArmado from '../components/PanelDespachosArmado';
 import ModalAsignarEquipoTecnico from '../components/ModalAsignarEquipoTecnico';
+import ReservaEquipoEtiqueta from '../components/ReservaEquipoEtiqueta';
+import ModalReservaEquipoRevision from '../components/ModalReservaEquipoRevision';
+import useRevisionEquiposRealtime from '../hooks/useRevisionEquiposRealtime';
 
 function formatDate(value) {
   if (!value) return "-";
@@ -172,6 +175,7 @@ export default function BodegaRetiros() {
   const [obsAsignacion, setObsAsignacion] = useState("");
   const [equipoAsignacionModal, setEquipoAsignacionModal] = useState(null);
   const [showAsignacionDirectaModal, setShowAsignacionDirectaModal] = useState(false);
+  const [equipoReserva, setEquipoReserva] = useState(null);
   const [mostrarTablaTransito, setMostrarTablaTransito] = useState(false);
   const [mostrarTablaBodega, setMostrarTablaBodega] = useState(false);
   const [mostrarTablaAsignaciones, setMostrarTablaAsignaciones] = useState(false);
@@ -464,6 +468,17 @@ export default function BodegaRetiros() {
     }
   };
 
+  useRevisionEquiposRealtime({ ordenes: ordenesRevision,
+    suspendido: !!savingId || showIngresoInventario || !!equipoReserva || !!equipoAsignacionModal || showAsignacionDirectaModal,
+    recargar: async () => {
+      try {
+        const [inventario, revisiones] = await Promise.all([obtenerInventarioBodegaEquipos(), obtenerOrdenesRevisionEquipos()]);
+        if (Array.isArray(inventario)) setInventarioManual((prev) => JSON.stringify(prev) === JSON.stringify(inventario) ? prev : inventario);
+        if (Array.isArray(revisiones)) setOrdenesRevision((prev) => JSON.stringify(prev) === JSON.stringify(revisiones) ? prev : revisiones);
+      } catch { /* Preserve the last successful list while reconnecting. */ }
+    },
+  });
+
   useEffect(() => {
     cargarClientes();
     cargarInventarioManual();
@@ -636,7 +651,7 @@ export default function BodegaRetiros() {
       prev.enviadoRevision = true;
       if (o?.area) prev.areas.add(String(o.area));
       (Array.isArray(o?.detalles) ? o.detalles : []).forEach((d) => {
-        if (d?.disponible_bodega) prev.disponibles += 1;
+        if (d?.disponible_bodega && !d?.reserva) prev.disponibles += 1;
       });
       map.set(rid, prev);
     });
@@ -945,6 +960,7 @@ export default function BodegaRetiros() {
             estadoOrden,
             resultado: String(d?.resultado || "").toLowerCase(),
             disponible_bodega: !!d?.disponible_bodega,
+            reserva: d?.reserva || null,
             updated_at: d?.updated_at || d?.created_at || o?.updated_at || o?.created_at || null
           });
         }
@@ -982,6 +998,7 @@ export default function BodegaRetiros() {
             centro: r?.centro || "-",
             cliente: r?.empresa || r?.cliente || "-",
             estado_equipo: estadoEquipo,
+            reserva: rev?.reserva || null,
             ubicacion,
             updated_at: rev?.updated_at || r?.fecha_recepcion_bodega || r?.fecha_retiro || r?.updated_at || r?.created_at
           });
@@ -1014,6 +1031,7 @@ export default function BodegaRetiros() {
       updated_at: r.updated_at || new Date().toISOString(),
       es_manual: true,
       estado_asignacion: r.estado_asignacion || "en_bodega",
+      reserva: r.reserva || null,
       tecnico_asignado_id: r.tecnico_asignado_id || null,
       tecnico_asignado_nombre: r.tecnico_asignado_nombre || "",
       asignado_por_nombre: r.asignado_por_nombre || "",
@@ -1035,7 +1053,7 @@ export default function BodegaRetiros() {
       ? rows
       : rows.filter((x) =>
           normalizeText(
-            `${x.numero_serie} ${x.codigo} ${x.equipo_nombre} ${x.modelo} ${x.centro} ${x.cliente} ${x.estado_equipo} ${x.ubicacion}`
+            `${x.numero_serie} ${x.codigo} ${x.equipo_nombre} ${x.modelo} ${x.centro} ${x.cliente} ${x.estado_equipo} ${x.ubicacion} ${x.reserva?.centro || ''} ${x.reserva?.etiqueta || ''}`
           ).includes(q)
         );
     return filtradas.sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime());
@@ -3401,9 +3419,9 @@ export default function BodegaRetiros() {
                           <td>{formatDate(item?.fecha_ingreso || item?.created_at)}</td>
                           <td>{item?.ubicacion || "Bodega central"}</td>
 	                          <td>
-	                            <span className={`badge ${enRevision ? "badge-warning" : "badge-success"}`}>
+                            {item.reserva ? <ReservaEquipoEtiqueta reserva={item.reserva} /> : <span className={`badge ${enRevision ? "badge-warning" : "badge-success"}`}>
 	                              {enRevision ? `En revision${item?.revision_area ? ` (${labelArea(item.revision_area)})` : ""}` : "En bodega"}
-	                            </span>
+                            </span>}
 	                          </td>
                           <td>{item?.asignado_por_nombre || "-"}</td>
                           <td>{formatDateTime(item?.updated_at || item?.created_at)}</td>
@@ -3426,11 +3444,12 @@ export default function BodegaRetiros() {
 	                              <button
 	                                className="btn btn-outline-primary btn-sm"
 	                                onClick={() => abrirRevisionInventarioBodega(row)}
-	                                disabled={!itemId || savingId === `inv-rev-${itemId}`}
+                                disabled={!itemId || !!item.reserva || savingId === `inv-rev-${itemId}`}
 	                              >
                                 <i className="fas fa-stethoscope mr-1" />
                                 Revision
                               </button>
+                              {item.reserva && canGestionarAsignaciones && <button className="btn btn-sm btn-outline-secondary" onClick={() => setEquipoReserva(item)}>Cancelar reserva</button>}
 	                              <button
 	                                className="btn btn-outline-warning btn-sm"
 	                                onClick={async () => {
@@ -3977,7 +3996,8 @@ export default function BodegaRetiros() {
 	                      </td>
 	                      <td>
 	                        {(() => {
-	                          const asignacion = String(r.estado_asignacion || "en_bodega").toLowerCase();
+                                  if (r.reserva) return <ReservaEquipoEtiqueta reserva={r.reserva} />;
+                                  const asignacion = String(r.estado_asignacion || "en_bodega").toLowerCase();
 	                          if (asignacion === "asignado_tecnico") {
 	                            return <span className="badge badge-info">Asignado: {r.tecnico_asignado_nombre || "Tecnico"}</span>;
 	                          }
@@ -3990,9 +4010,10 @@ export default function BodegaRetiros() {
                       <td>{r.ubicacion || "-"}</td>
                       <td>{formatDateTime(r.updated_at)}</td>
                       <td className="text-center">
+                        {r.reserva && canGestionarAsignaciones && <button className="btn btn-sm btn-outline-secondary mb-1" onClick={() => setEquipoReserva(r)}>Cancelar reserva</button>}
                         {r.es_manual ? (
                           <div className="d-inline-flex" style={{ gap: 6 }}>
-	                            {canGestionarAsignaciones && Number(r.id_bodega_equipo || 0) > 0 && String(r.estado_asignacion || "en_bodega").toLowerCase() === "en_bodega" ? (
+                            {canGestionarAsignaciones && !r.reserva && Number(r.id_bodega_equipo || 0) > 0 && String(r.estado_asignacion || "en_bodega").toLowerCase() === "en_bodega" ? (
                               <button
                                 className="btn btn-sm btn-primary"
                                 title="Asignar a tecnico"
@@ -5376,6 +5397,11 @@ export default function BodegaRetiros() {
         </div>
       ) : null}
 
+      {equipoReserva && <ModalReservaEquipoRevision equipo={{ nombre: equipoReserva.equipo_nombre, serie: equipoReserva.numero_serie }}
+        reserva={equipoReserva.reserva} onClose={() => setEquipoReserva(null)} onGuardado={async () => {
+          setEquipoReserva(null);
+          await cargarInventarioManual(); await cargarRetiros();
+        }} />}
       {showAsignacionDirectaModal ? (
         <ModalAsignarEquipoTecnico
           onClose={() => setShowAsignacionDirectaModal(false)}

@@ -9,9 +9,10 @@ const ESTADOS = [
   { id: 'listo', nombre: 'Listos', icono: 'fa-check-circle' },
   { id: 'en_revision', nombre: 'En revision', icono: 'fa-tools' },
   { id: 'por_entregar', nombre: 'Por entregar', icono: 'fa-box' },
+  { id: 'reservado', nombre: 'Reservados', icono: 'fa-bookmark' },
 ];
-const ICONOS = { listo: 'fa-check-circle', en_revision: 'fa-tools', por_entregar: 'fa-box', no_disponible: 'fa-ban' };
-const ORDEN = { listo: 0, en_revision: 1, por_entregar: 2, no_disponible: 3 };
+const ICONOS = { listo: 'fa-check-circle', en_revision: 'fa-tools', por_entregar: 'fa-box', reservado: 'fa-bookmark', no_disponible: 'fa-ban' };
+const ORDEN = { listo: 0, reservado: 1, en_revision: 2, por_entregar: 3, no_disponible: 4 };
 const TAMANO_PAGINA = 8;
 
 export default function ModalAsignarEquipoTecnico({ onClose, onAsignado }) {
@@ -90,7 +91,7 @@ export default function ModalAsignarEquipoTecnico({ onClose, onAsignado }) {
     const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
     return equipos.filter((item) => {
       const disponibilidad = item.disponibilidad_asignacion;
-      const texto = normalizar(`${item.equipo_nombre} ${item.numero_serie} ${item.codigo} ${item.modelo || ''} ${disponibilidad.etiqueta} ${AREAS[disponibilidad.area] || ''}`);
+      const texto = normalizar(`${item.equipo_nombre} ${item.numero_serie} ${item.codigo} ${item.modelo || ''} ${disponibilidad.etiqueta} ${disponibilidad.motivo || ''} ${AREAS[disponibilidad.area] || ''}`);
       return (filtro === 'todos' || disponibilidad.estado === filtro) && palabras.every((palabra) => texto.includes(palabra));
     }).sort((a, b) => (ORDEN[a.disponibilidad_asignacion.estado] ?? 4) - (ORDEN[b.disponibilidad_asignacion.estado] ?? 4) ||
       String(a.equipo_nombre).localeCompare(String(b.equipo_nombre), 'es', { numeric: true }) ||

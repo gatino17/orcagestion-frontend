@@ -2464,6 +2464,26 @@ export const resolverEdicionRetiroTerreno = async (idRetiroTerreno, payload = {}
 };
 
 // ===================== REVISION DE EQUIPOS =====================
+export const obtenerArmadosPendientesRevision = async () => {
+    const response = await axios.get(`${BASE_URL}/revision_equipos/armados-pendientes`, authHeaders());
+    return response.data;
+};
+
+export const reservarEquipoRevision = async (ordenId, detalleId, payload) => {
+    const response = await axios.post(`${BASE_URL}/revision_equipos/ordenes/${ordenId}/detalles/${detalleId}/reserva`, payload, authHeaders());
+    return response.data;
+};
+
+export const cancelarReservaEquipoRevision = async (idReserva, motivo) => {
+    const response = await axios.post(`${BASE_URL}/revision_equipos/reservas/${idReserva}/cancelar`, { motivo }, authHeaders());
+    return response.data;
+};
+
+export const obtenerTerrenosPendientesRevision = async () => {
+    const response = await axios.get(`${BASE_URL}/revision_equipos/terrenos-pendientes`, authHeaders());
+    return response.data;
+};
+
 export const obtenerOrdenesRevisionEquipos = async (params = {}) => {
     try {
         const response = await axios.get(`${BASE_URL}/revision_equipos/ordenes`, { ...authHeaders(), params });

@@ -14,6 +14,9 @@ const mockSocket = {
 jest.mock('socket.io-client', () => ({ io: jest.fn(() => mockSocket) }));
 jest.mock('../api', () => ({
   API_BASE_URL: 'http://localhost:5000/api',
+  obtenerArmadosPendientesRevision: jest.fn(),
+  reservarEquipoRevision: jest.fn(), cancelarReservaEquipoRevision: jest.fn(),
+  obtenerTerrenosPendientesRevision: jest.fn(),
   obtenerOrdenesRevisionEquipos: jest.fn(), entregarDisponiblesRevisionABodega: jest.fn(),
   obtenerOrdenRevisionEquipos: jest.fn(), actualizarOrdenRevisionEquipos: jest.fn(), devolverOperativosRevisionABodega: jest.fn(),
 }));
@@ -30,6 +33,10 @@ beforeEach(() => {
   mockSocket.off.mockImplementation((nombre) => mockEventos.delete(nombre));
   localStorage.clear();
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue(datos());
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([]);
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([]);
+  api.reservarEquipoRevision.mockResolvedValue({});
+  api.cancelarReservaEquipoRevision.mockResolvedValue({});
   window.confirm = jest.fn(() => true);
   window.alert = jest.fn();
 });
@@ -49,6 +56,174 @@ const notificarCambio = async (evento = {}) => {
 };
 
 const sesionRol = (rol) => localStorage.setItem('token', `e30.${btoa(JSON.stringify({ rol, paginas: ['revision_equipos'] }))}.test`);
+
+const terreno = { id_soporte: 1239, centro: { nombre: 'Aldachildo', cliente: 'Cliente' }, estado: 'pendiente', prioridad: 'alta',
+  fecha_soporte: '2025-01-10', problema: 'Sin conexion', sugerencia: 'Llevar fuente', actividades: [] };
+
+const trabajoArmado = { id_armado: 27, estado: 'pendiente', centro: { nombre: 'Chidhuapi', cliente: 'Cliente' }, tecnicos: [] };
+
+test.each(['armado', 'mantencion'])('reserva desde la tarjeta de %s con el trabajo fijado aunque la tabla tenga otro filtro', async (tipo) => {
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([trabajoArmado]);
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([terreno]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  fireEvent.change(screen.getByLabelText('Buscar equipo'), { target: { value: 'INEXISTENTE' } });
+  fireEvent.click(screen.getByText(tipo === 'armado' ? 'Armados pendientes' : 'Mantenciones en terreno pendientes'));
+  const registro = within(screen.getByRole('article', { name: tipo === 'armado' ? 'Armado #27' : 'Mantencion soporte #1239' }));
+  fireEvent.click(registro.getByRole('button', { name: 'Reservar equipo' }));
+  expect(screen.getByRole('dialog', { name: 'Reservar equipo' })).toBeVisible();
+  expect(screen.queryByLabelText('Trabajo de destino')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: /PC-01/ }));
+  const reservados = datos();
+  reservados[0].detalles[0].reserva = { id_reserva: 7, tipo, destino_id: tipo === 'armado' ? 27 : 1239, centro: 'Destino de prueba' };
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue(reservados);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar reserva' }));
+  await waitFor(() => expect(api.reservarEquipoRevision).toHaveBeenCalledWith(1, 10, { tipo, destino_id: tipo === 'armado' ? 27 : 1239 }));
+  expect(await registro.findByRole('button', { name: /Ver reservas.*1/ })).toBeVisible();
+  expect(api.entregarDisponiblesRevisionABodega).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Buscar equipo'), { target: { value: '' } });
+  fireEvent.click(within(screen.getByRole('region', { name: 'Equipos disponibles' })).getByRole('button', { name: 'Cancelar reserva' }));
+  fireEvent.change(screen.getByLabelText('Motivo de cancelacion'), { target: { value: 'Cambio de trabajo' } });
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue(datos());
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar reserva' }));
+  expect(await screen.findByText('Reserva cancelada. La ubicacion del equipo no cambia.')).toBeVisible();
+  expect(screen.queryByText('Equipo reservado para el trabajo seleccionado. No se registro una entrega fisica.')).toBeNull();
+});
+
+test('el atajo del rol Energia no ofrece equipos de PC ni los que ya tienen reserva', async () => {
+  sesionRol('departamento energia');
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([trabajoArmado]);
+  abrirDisponibles(); await screen.findByText('UPS-02');
+  fireEvent.click(screen.getByText('Armados pendientes'));
+  fireEvent.click(within(screen.getByRole('article', { name: 'Armado #27' })).getByRole('button', { name: 'Reservar equipo' }));
+  expect(screen.getByRole('radio', { name: /UPS-02/ })).toBeInTheDocument();
+  expect(screen.queryByRole('radio', { name: /PC-01/ })).toBeNull();
+});
+
+test('las reservas visibles corresponden al trabajo exacto e incluyen entregas a bodega', async () => {
+  const pc = orden(1, 'pc', 'PC-01');
+  pc.detalles[0].reserva = { id_reserva: 7, tipo: 'armado', destino_id: 27, centro: 'Chidhuapi' };
+  pc.detalles[0].disponible_bodega = true;
+  const otro = orden(2, 'energia', 'UPS-02');
+  otro.detalles[0].reserva = { id_reserva: 8, tipo: 'armado', destino_id: 28, centro: 'Chidhuapi' };
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([pc, otro]);
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([trabajoArmado]);
+  abrirDisponibles();
+  fireEvent.click(screen.getByText('Armados pendientes'));
+  const registro = within(await screen.findByRole('article', { name: 'Armado #27' }));
+  fireEvent.click(await registro.findByRole('button', { name: /Ver reservas.*1/ }));
+  const modal = within(screen.getByRole('dialog', { name: 'Reservas del trabajo' }));
+  expect(modal.getByText('Serie: PC-01')).toBeVisible();
+  expect(modal.getByText('Entregado a bodega')).toBeVisible();
+  expect(modal.queryByText('Serie: UPS-02')).toBeNull();
+  expect(modal.queryByRole('button', { name: /confirmar|entregar/i })).toBeNull();
+  expect(registro.getByRole('button', { name: 'Reservar equipo' })).toBeDisabled();
+});
+
+test('cuando se selecciona un departamento los atajos solo ofrecen su stock libre', async () => {
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([trabajoArmado]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  fireEvent.click(screen.getByRole('button', { name: 'PC', exact: true }));
+  fireEvent.click(screen.getByText('Armados pendientes'));
+  fireEvent.click(within(screen.getByRole('article', { name: 'Armado #27' })).getByRole('button', { name: 'Reservar equipo' }));
+  expect(screen.getByRole('radio', { name: /PC-01/ })).toBeInTheDocument();
+  expect(screen.queryByRole('radio', { name: /UPS-02/ })).toBeNull();
+});
+
+test('agrupa armados y mantenciones sobre el buscador sin mezclar sus filtros con los equipos', async () => {
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([terreno]);
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([{ id_armado: 27, estado: 'pendiente',
+    centro: { nombre: 'Chidhuapi', cliente: 'Cliente' }, tecnicos: [{ id: 4, nombre: 'Jonathan Mora' }] }]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  const region = screen.getByRole('region', { name: 'Armados y mantenciones pendientes' });
+  const herramientas = within(region);
+  expect(herramientas.queryByLabelText('Buscar equipo')).toBeNull();
+  expect(region.compareDocumentPosition(screen.getByLabelText('Buscar equipo')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(herramientas.getByText('Armados pendientes')).toBeTruthy();
+  expect(herramientas.getByText('Mantenciones en terreno pendientes')).toBeTruthy();
+  expect(herramientas.queryByText('PC-01')).toBeNull();
+  fireEvent.click(herramientas.getByText('Mantenciones en terreno pendientes'));
+  expect(await herramientas.findByRole('article', { name: 'Mantencion soporte #1239' })).toBeTruthy();
+  fireEvent.click(herramientas.getByText('Armados pendientes'));
+  expect(await herramientas.findByRole('article', { name: 'Armado #27' })).toBeTruthy();
+  fireEvent.change(herramientas.getByLabelText('Buscar armado'), { target: { value: 'Jonathan' } });
+  fireEvent.change(herramientas.getByLabelText('Buscar mantencion'), { target: { value: 'Aldachildo' } });
+  fireEvent.change(screen.getByLabelText('Buscar equipo'), { target: { value: 'UPS-02' } });
+  expect(herramientas.getByRole('article', { name: 'Armado #27' })).toBeTruthy();
+  expect(herramientas.getByRole('article', { name: 'Mantencion soporte #1239' })).toBeTruthy();
+});
+
+test('armados solo se consultan en Disponibles y sus eventos no recargan equipos ni mantenciones', async () => {
+  abrir(); await screen.findByText('#3');
+  expect(api.obtenerArmadosPendientesRevision).not.toHaveBeenCalled();
+  expect(screen.queryByText('Armados pendientes')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Disponibles', exact: true }));
+  await waitFor(() => expect(screen.getByLabelText('Total de armados pendientes').textContent).toBe('0'));
+  const equipos = api.obtenerOrdenesRevisionEquipos.mock.calls.length;
+  const mantenciones = api.obtenerTerrenosPendientesRevision.mock.calls.length;
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([{ id_armado: 27, estado: 'prefinalizado', centro: { nombre: 'Chidhuapi' }, tecnicos: [] }]);
+  await act(async () => { mockEventos.get('armado_updated')({ armado_id: 27 }); await new Promise((resolve) => setTimeout(resolve, 220)); });
+  expect(screen.getByLabelText('Total de armados pendientes').textContent).toBe('1');
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(equipos);
+  expect(api.obtenerTerrenosPendientesRevision).toHaveBeenCalledTimes(mantenciones);
+});
+
+test('reserva para armado y permite cancelar sin registrar entrega a bodega', async () => {
+  api.obtenerArmadosPendientesRevision.mockResolvedValue([{ id_armado: 27, estado: 'pendiente', centro: { nombre: 'Chidhuapi' }, tecnicos: [] }]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  const tabla = within(screen.getByRole('region', { name: 'Equipos disponibles' }));
+  fireEvent.click(within(tabla.getByRole('row', { name: /PC-01/ })).getByRole('button', { name: 'Reservar para trabajo' }));
+  expect(screen.getByRole('dialog', { name: 'Reservar para un trabajo' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Trabajo de destino'), { target: { value: '27' } });
+  const reservados = datos();
+  reservados[0].detalles[0].reserva = { id_reserva: 7, centro: 'Chidhuapi', etiqueta: 'Armado #27' };
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue(reservados);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar reserva' }));
+  await waitFor(() => expect(api.reservarEquipoRevision).toHaveBeenCalledWith(1, 10, { tipo: 'armado', destino_id: 27 }));
+  expect(await screen.findByLabelText('Reservado para Chidhuapi')).toBeVisible();
+  expect(api.entregarDisponiblesRevisionABodega).not.toHaveBeenCalled();
+  expect(tabla.getByRole('button', { name: 'Editar revision #1' })).toBeDisabled();
+  fireEvent.click(tabla.getByRole('button', { name: 'Cancelar reserva' }));
+  fireEvent.change(screen.getByLabelText('Motivo de cancelacion'), { target: { value: 'Cambio de destino' } });
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue(datos());
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar reserva' }));
+  await waitFor(() => expect(api.cancelarReservaEquipoRevision).toHaveBeenCalledWith(7, 'Cambio de destino'));
+  await waitFor(() => expect(screen.queryByLabelText('Reservado para Chidhuapi')).toBeNull());
+  expect(api.entregarDisponiblesRevisionABodega).not.toHaveBeenCalled();
+});
+
+test('la consulta de terrenos aparece solo en Disponibles y no cambia los contadores de equipos', async () => {
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([terreno]);
+  abrir(); await screen.findByText('#3');
+  expect(screen.queryByText('Mantenciones en terreno pendientes')).toBeNull();
+  expect(api.obtenerTerrenosPendientesRevision).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Disponibles', exact: true }));
+  await waitFor(() => expect(screen.getByLabelText('Total de mantenciones en terreno pendientes').textContent).toBe('1'));
+  expect(screen.getByLabelText('Total de equipos disponibles').textContent).toBe('2');
+  expect(screen.getByRole('article', { name: 'Mantencion soporte #1239' })).not.toBeVisible();
+  fireEvent.click(screen.getByText('Mantenciones en terreno pendientes'));
+  expect(screen.getByRole('article', { name: 'Mantencion soporte #1239' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Historial', exact: true }));
+  expect(screen.queryByText('Mantenciones en terreno pendientes')).toBeNull();
+});
+
+test('al resolver un soporte actualiza la bandeja por evento sin refrescar equipos', async () => {
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([terreno]);
+  abrirDisponibles(); await screen.findByText('PC-01');
+  await waitFor(() => expect(screen.getByLabelText('Total de mantenciones en terreno pendientes').textContent).toBe('1'));
+  api.obtenerTerrenosPendientesRevision.mockResolvedValue([]);
+  await act(async () => { mockEventos.get('soporte_updated')({ id_soporte: 1239 }); await new Promise((resolve) => setTimeout(resolve, 220)); });
+  expect(screen.getByLabelText('Total de mantenciones en terreno pendientes').textContent).toBe('0');
+  expect(api.obtenerOrdenesRevisionEquipos).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('PC-01')).toBeTruthy();
+});
+
+test('si falla la consulta de terrenos no bloquea la entrega de equipos disponibles', async () => {
+  api.obtenerTerrenosPendientesRevision.mockRejectedValue(new Error('Sin conexion'));
+  abrirDisponibles(); await screen.findByText('PC-01');
+  fireEvent.click(screen.getByText('Mantenciones en terreno pendientes'));
+  expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron consultar las mantenciones');
+  expect(screen.getAllByRole('button', { name: 'Entregar a bodega' }).every((boton) => !boton.disabled)).toBe(true);
+});
 
 test('Departamento Energia solo muestra Energia desde el primer render y limita todas las vistas y contadores', async () => {
   sesionRol('departamento energia');

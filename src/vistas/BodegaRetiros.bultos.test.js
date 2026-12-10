@@ -2,7 +2,13 @@ import React from 'react';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BodegaRetiros from './BodegaRetiros';
+import { io } from 'socket.io-client';
 import * as api from '../api';
+
+const mockEventos = new Map();
+jest.mock('socket.io-client', () => ({ io: jest.fn(() => ({
+    on: (nombre, handler) => mockEventos.set(nombre, handler), off: (nombre) => mockEventos.delete(nombre), disconnect: jest.fn(),
+})) }));
 
 jest.mock('../api', () => Object.fromEntries([
     'fetchClientes', 'fetchCentrosPorCliente', 'obtenerRetirosTerreno', 'recepcionarRetiroEnBodega',
@@ -29,6 +35,9 @@ const movimientos = [
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockEventos.clear();
+    io.mockImplementation(() => ({ on: (nombre, handler) => mockEventos.set(nombre, handler),
+        off: (nombre) => mockEventos.delete(nombre), disconnect: jest.fn() }));
     localStorage.clear();
     localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Bodega', rol: 'bodega' }))}.test`);
     api.obtenerArmados.mockResolvedValue([armado]);
@@ -44,6 +53,23 @@ const irADespachos = async () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Ir a despachos', exact: true }))[0]);
     return screen.getAllByRole('button', { name: 'Ver bultos de Chidhuapi' })[0];
 };
+
+test('la reserva se actualiza por evento en bodega y se puede cancelar con motivo', async () => {
+    const item = { id_bodega_equipo: 63, equipo_nombre: 'UPS', numero_serie: 'S1', codigo: '42101', ubicacion: 'Bodega central', estado_equipo: 'Operativo', estado_asignacion: 'en_bodega' };
+    api.obtenerInventarioBodegaEquipos.mockResolvedValue([item]);
+    render(<BodegaRetiros />);
+    fireEvent.click(screen.getByRole('button', { name: 'Inventario', exact: true }));
+    await screen.findByText('S1');
+    const reserva = { id_reserva: 7, centro: 'Chidhuapi', etiqueta: 'Armado #27' };
+    api.obtenerInventarioBodegaEquipos.mockResolvedValue([{ ...item, reserva }]);
+    await act(async () => { mockEventos.get('revision_updated')({ tipo: 'equipo_reservado' }); await new Promise((resolve) => setTimeout(resolve, 230)); });
+    expect(await screen.findByLabelText('Reservado para Chidhuapi')).toBeVisible();
+    expect(io).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Asignar', exact: true })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar reserva' }));
+    expect(screen.getByRole('dialog', { name: 'Cancelar reserva' })).toBeVisible();
+    expect(screen.getByLabelText('Motivo de cancelacion')).toBeVisible();
+});
 
 test.each(['admin', 'bodega', 'inventario', ' Inventario '])('el rol %s abre la asignacion con buscador y bloquea equipos en revision', async (rol) => {
     localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Usuario', rol }))}.test`);

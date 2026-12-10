@@ -61,6 +61,9 @@
 .bodega-asignacion-estado.estado-listo { background: #def5e9; color: var(--asignacion-verde); }
 .bodega-asignacion-estado.estado-en_revision { background: #fff0d2; color: var(--asignacion-naranjo); }
 .bodega-asignacion-estado.estado-por_entregar { background: #e4f0fc; color: var(--asignacion-azul); }
+.bodega-asignacion-filtro.estado-reservado { color: #355b9e; }
+.bodega-asignacion-equipo.estado-reservado { border-left-color: #6786c1; background: #f5f7fd; }
+.bodega-asignacion-estado.estado-reservado { background: #e8eefd; color: #355b9e; }
 .bodega-asignacion-estado.estado-no_disponible { background: #fbe9eb; color: #ac3445; }
 .bodega-asignacion-identidad { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .75rem; padding: 5px 0; color: #61788c; overflow-wrap: anywhere; }
 .bodega-asignacion-identidad b { font-weight: 500; color: #344e64; }

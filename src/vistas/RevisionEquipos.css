@@ -76,6 +76,78 @@
 .revision-resumen-titulo { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; vertical-align: middle; }
 .revision-resumen-contador { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; padding: 3px 8px; border-radius: 20px; background: var(--revision-summary-badge); color: #fff; font-size: 12px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 
+.revision-solicitudes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; margin-bottom: 16px; }
+.revision-solicitudes > .card { min-width: 0; margin-bottom: 0 !important; }
+@media (max-width: 991px) {
+  .revision-solicitudes { grid-template-columns: minmax(0, 1fr); }
+}
+.revision-armados > .revision-terrenos-cabecera { color: #245983; background: linear-gradient(110deg, #eaf3ff, #f7fbff); }
+.revision-armados .revision-terrenos-icono { background: #d8e9ff; }
+.revision-armados .revision-terrenos-contador { background: #c9dfff; }
+.revision-armados .revision-terrenos-titulo small { color: #527696; }
+.revision-armados > .revision-terrenos-contenido { border-top-color: #d7e5f5; }
+.revision-armados .revision-armado { border-left-color: #4c8bc2; }
+
+.revision-terrenos { overflow: hidden; }
+.revision-terrenos-cabecera { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: #754b16; background: linear-gradient(110deg, #fff4df, #fffdf8); cursor: pointer; list-style: none; }
+.revision-terrenos-cabecera::-webkit-details-marker { display: none; }
+.revision-terrenos-cabecera:focus-visible { outline: 2px solid #a56512; outline-offset: -3px; }
+.revision-terrenos-icono { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #ffe7bb; flex-shrink: 0; }
+.revision-terrenos-titulo { flex: 1; min-width: 0; font-size: 14px; }
+.revision-terrenos-titulo small { display: block; margin-top: 3px; color: #8b7357; font-size: 12px; }
+.revision-terrenos-contador { min-width: 30px; padding: 4px 10px; border-radius: 16px; background: #f6d79f; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.revision-terrenos-flecha { font-size: 11px; transition: transform .15s ease; }
+.revision-terrenos[open] > summary .revision-terrenos-flecha { transform: rotate(180deg); }
+.revision-terrenos-contenido { padding: 16px; border-top: 1px solid #f2e1c4; }
+.revision-terrenos-aviso { display: flex; align-items: baseline; gap: 8px; color: #6a7988; font-size: 12px; margin-bottom: 14px; }
+.revision-terrenos-herramientas { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; justify-content: space-between; margin-bottom: 14px; }
+.revision-terrenos-herramientas label { flex: 1; max-width: 480px; min-width: 180px; font-size: 12px; color: #4b6475; margin: 0; }
+.revision-terrenos-herramientas input { margin-top: 4px; }
+.revision-terrenos-estados { display: flex; gap: 6px; flex-wrap: wrap; }
+.revision-terreno-estado { display: inline-flex; align-items: center; align-self: start; padding: 4px 9px; border-radius: 16px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.revision-terreno-estado.es-pendiente { background: #ffeded; color: #ab2731; }
+.revision-terreno-estado.es-seguimiento { background: #fff0bf; color: #815100; }
+.revision-terrenos-lista { display: flex; flex-direction: column; gap: 9px; list-style: none; margin: 0; padding: 0; }
+.revision-terrenos-lista > li { min-width: 0; }
+.revision-trabajo-atajos { border-top: 1px solid #e5edf5; margin-top: 10px; padding-top: 10px; text-align: right; }
+.revision-trabajo-atajos > div { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.revision-trabajo-atajos .btn { font-size: 12px; border-radius: 8px; }
+.revision-trabajo-atajos > small { display: block; color: #78899a; margin-top: 6px; font-size: 11px; }
+.revision-terreno { padding: 12px 14px; background: #fff; border: 1px solid #efdbde; border-left: 3px solid #e49da4; border-radius: 12px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.revision-terreno.is-following { border-color: #efdbac; border-left-color: #dda732; background: #fffdf7; }
+.revision-terreno.is-scheduled { border-color: #ebcc86; border-left-color: #dba025; background: linear-gradient(110deg, #fff8e5, #fffdf7); }
+.revision-terreno-header { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.revision-terreno-identidad { min-width: 0; flex: 1; }
+.revision-terreno-titulo-fila { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.revision-terreno-caso { color: #52728a; }
+.revision-terreno-header h6 { margin: 0; font-size: 15px; color: var(--revision-ink); font-weight: 600; }
+.revision-terreno-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #647387; font-size: 11px; padding: 5px 0 7px; }
+.revision-terreno-prioridad, .revision-terreno-responsabilidad { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+.revision-terreno-prioridad { background: #eef3f7; color: #526376; }
+.revision-terreno-prioridad.prioridad-alta, .revision-terreno-prioridad.prioridad-urgente { color: #ab2731; background: #fee2e2; }
+.revision-terreno-prioridad.prioridad-media { color: #92400e; background: #fef3c7; }
+.revision-terreno-prioridad.prioridad-baja { color: #166534; background: #dcfce7; }
+.revision-terreno-responsabilidad.responsabilidad-cliente { color: #075985; background: #e0f2fe; }
+.revision-terreno-responsabilidad.responsabilidad-terceros { color: #334155; background: #e2e8f0; }
+.revision-terreno-responsabilidad.responsabilidad-orca { color: #1d4ed8; background: #e8efff; }
+.revision-terreno-responsabilidad.responsabilidad-por_determinar { color: #64748b; background: #f1f5f9; }
+.revision-terreno-texto { margin-bottom: 5px; color: #3e5367; }
+.revision-terreno-texto > strong, .revision-terreno-programacion > strong { display: inline; font-size: 11px; margin-right: 6px; color: #4e6377; }
+.revision-terreno-texto > strong::after { content: ':'; }
+.revision-terreno-texto p { display: inline; margin: 0; white-space: pre-line; }
+.revision-terreno-texto details { display: inline; }
+.revision-terreno-texto summary { cursor: pointer; }
+.revision-terreno-texto summary span { color: var(--revision-blue); font-size: 11px; }
+.revision-terreno-texto details[open] summary { margin-bottom: 5px; }
+.revision-terreno-texto details[open] p { display: block; padding: 5px 0; }
+.revision-terreno-programacion { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; margin-top: 8px; padding-top: 7px; border-top: 1px solid #e9edf2; font-size: 11px; }
+.revision-terreno-actividad { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; color: #7c551d; padding: 3px 8px; border-radius: 8px; background: #fff0cd; }
+.revision-terrenos-paginacion, .revision-terrenos-paginacion > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.revision-terrenos-paginacion { margin-top: 14px; color: #647387; font-size: 12px; }
+.revision-terrenos-tamano { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.revision-terrenos-tamano .form-control { width: 64px; }
+@media (max-width: 575px) { .revision-terrenos-cabecera { gap: 8px; padding: 12px; } .revision-terrenos-contenido, .revision-terreno { padding: 12px; } .revision-terrenos-titulo small { display: none; } .revision-terrenos-herramientas label { max-width: none; } }
+
 @media (max-width: 991px) {
   .revision-vista { padding: 12px; }
   .revision-vista-titulo { font-size: 13px; }

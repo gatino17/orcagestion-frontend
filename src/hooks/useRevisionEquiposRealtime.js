@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { API_BASE_URL } from '../api';
 
-export default function useRevisionEquiposRealtime({ recargar, suspendido, ordenes, area }) {
+export default function useRevisionEquiposRealtime({ recargar, suspendido, ordenes, area, recargarTerrenos, terrenosActivos = false,
+  recargarArmados, armadosActivos = false }) {
   const actual = useRef();
-  actual.current = { recargar, suspendido, ordenes, area };
+  actual.current = { recargar, suspendido, ordenes, area, recargarTerrenos, terrenosActivos, recargarArmados, armadosActivos };
   const reanudar = useRef(() => {});
 
   useEffect(() => {
@@ -14,18 +15,29 @@ export default function useRevisionEquiposRealtime({ recargar, suspendido, orden
       reconnection: true,
     });
     let pendiente = false;
+    let terrenosPendientes = false;
+    let armadosPendientes = false;
     let ocupado = false;
     let activo = true;
     let timer;
+    const actualizarTerrenos = () => terrenosPendientes && actual.current.terrenosActivos && actual.current.recargarTerrenos;
+    const actualizarArmados = () => armadosPendientes && actual.current.armadosActivos && actual.current.recargarArmados;
     const programar = () => {
-      if (!activo || !pendiente || ocupado || actual.current.suspendido || document.visibilityState === 'hidden') return;
+      if (!activo || (!pendiente && !actualizarTerrenos() && !actualizarArmados()) || ocupado || actual.current.suspendido || document.visibilityState === 'hidden') return;
       clearTimeout(timer);
       timer = setTimeout(async () => {
         if (!activo || actual.current.suspendido || document.visibilityState === 'hidden') return;
+        const revision = pendiente;
+        const terrenos = actualizarTerrenos();
+        const armados = actualizarArmados();
         pendiente = false;
+        if (terrenos) terrenosPendientes = false;
+        if (armados) armadosPendientes = false;
         ocupado = true;
         try {
-          await actual.current.recargar();
+          if (revision) await actual.current.recargar();
+          if (terrenos && activo) await actual.current.recargarTerrenos();
+          if (armados && activo) await actual.current.recargarArmados();
         } finally {
           ocupado = false;
           programar();
@@ -33,6 +45,9 @@ export default function useRevisionEquiposRealtime({ recargar, suspendido, orden
       }, 200);
     };
     const invalidar = () => { pendiente = true; programar(); };
+    const conectado = () => { pendiente = true; terrenosPendientes = true; armadosPendientes = true; programar(); };
+    const cambioTerreno = () => { terrenosPendientes = true; programar(); };
+    const cambioArmado = () => { armadosPendientes = true; programar(); };
     const idsDeEquipos = () => new Set(actual.current.ordenes.flatMap((orden) =>
       (orden.detalles || []).map((detalle) => detalle.bodega_equipo_id).filter(Boolean)));
     const cambioRevision = (evento = {}) => {
@@ -54,11 +69,14 @@ export default function useRevisionEquiposRealtime({ recargar, suspendido, orden
       const afectados = [evento.id_bodega_equipo, ...(evento.ids_bodega_equipo || [])].filter(Boolean);
       if (afectados.some((id) => ids.has(id))) invalidar();
     };
-    const desconectado = () => { pendiente = true; };
+    const desconectado = () => { pendiente = true; terrenosPendientes = true; armadosPendientes = true; };
     reanudar.current = programar;
     socket.on('revision_updated', cambioRevision);
     socket.on('inventario_updated', cambioInventario);
-    socket.on('connect', invalidar);
+    socket.on('soporte_updated', cambioTerreno);
+    socket.on('actividad_updated', cambioTerreno);
+    socket.on('armado_updated', cambioArmado);
+    socket.on('connect', conectado);
     socket.on('disconnect', desconectado);
     window.addEventListener('focus', programar);
     document.addEventListener('visibilitychange', programar);
@@ -68,7 +86,10 @@ export default function useRevisionEquiposRealtime({ recargar, suspendido, orden
       reanudar.current = () => {};
       socket.off('revision_updated', cambioRevision);
       socket.off('inventario_updated', cambioInventario);
-      socket.off('connect', invalidar);
+      socket.off('soporte_updated', cambioTerreno);
+      socket.off('actividad_updated', cambioTerreno);
+      socket.off('armado_updated', cambioArmado);
+      socket.off('connect', conectado);
       socket.off('disconnect', desconectado);
       socket.disconnect();
       window.removeEventListener('focus', programar);
@@ -76,5 +97,5 @@ export default function useRevisionEquiposRealtime({ recargar, suspendido, orden
     };
   }, []);
 
-  useEffect(() => { if (!suspendido) reanudar.current(); }, [suspendido]);
+  useEffect(() => { if (!suspendido) reanudar.current(); }, [suspendido, terrenosActivos, armadosActivos]);
 }

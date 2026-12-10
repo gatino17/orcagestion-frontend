@@ -36,6 +36,23 @@ const obtenerUltimosDetallesRevision = (ordenes = []) => {
 export const obtenerDisponiblesRevision = (ordenes = []) =>
   obtenerUltimosDetallesRevision(ordenes).filter(({ orden, detalle }) => detalleListoParaEntrega(orden, detalle));
 
+export const obtenerReservasPorTrabajoRevision = (ordenes = []) => {
+  const trabajos = new Map();
+  const vistos = new Set();
+  for (const orden of [...ordenes].sort((a, b) => Number(b.id_revision_orden) - Number(a.id_revision_orden))) {
+    for (const detalle of [...(orden.detalles || [])].sort((a, b) => Number(b.id_revision_detalle) - Number(a.id_revision_detalle))) {
+      const reserva = detalle.reserva;
+      if (!reserva?.id_reserva || !['armado', 'mantencion'].includes(reserva.tipo) || !reserva.destino_id ||
+          (reserva.estado && reserva.estado !== 'reservado') || vistos.has(String(reserva.id_reserva))) continue;
+      vistos.add(String(reserva.id_reserva));
+      const clave = `${reserva.tipo}:${Number(reserva.destino_id)}`;
+      if (!trabajos.has(clave)) trabajos.set(clave, []);
+      trabajos.get(clave).push({ reserva, orden, detalle });
+    }
+  }
+  return trabajos;
+};
+
 export const obtenerEntregasRevisionEnBodega = (ordenes = []) =>
   obtenerUltimosDetallesRevision(ordenes).filter(({ orden, detalle }) => {
     // A past delivery does not mean the equipment is still in warehouse custody.
