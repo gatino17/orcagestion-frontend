@@ -1366,7 +1366,8 @@ export default function BodegaRetiros() {
   }, [armadosSeguimientoVisibles]);
 
   const canGestionarAsignaciones = useMemo(() => {
-    const rol = String(usuario?.rol || "").toLowerCase();
+    const rol = String(usuario?.rol || "").trim().toLowerCase();
+    if (rol === "inventario") return true;
     return ["admin", "superadmin", "bodega", "operaciones", "almacen", "logistica", "logístico"].includes(rol);
   }, [usuario]);
   const esAdminBodega = useMemo(() => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BodegaRetiros from './BodegaRetiros';
 import * as api from '../api';
@@ -45,7 +45,8 @@ const irADespachos = async () => {
     return screen.getAllByRole('button', { name: 'Ver bultos de Chidhuapi' })[0];
 };
 
-test('abre la nueva asignacion con buscador y disponibilidad actual del servidor', async () => {
+test.each(['admin', 'bodega', 'inventario', ' Inventario '])('el rol %s abre la asignacion con buscador y bloquea equipos en revision', async (rol) => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Usuario', rol }))}.test`);
     api.obtenerUsuarios.mockResolvedValue([]);
     api.obtenerInventarioBodegaEquipos.mockResolvedValue([{
         id_bodega_equipo: 63, equipo_nombre: 'UPS online', numero_serie: '421010013', codigo: '42101',
@@ -63,6 +64,36 @@ test('abre la nueva asignacion con buscador y disponibilidad actual del servidor
     fireEvent.click(dialogo.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.asignarInventarioBodegaATecnico).not.toHaveBeenCalled();
+});
+
+test.each(['tecnico', 'departamento energia', 'consulta'])('el rol %s no recibe permiso de asignacion por tener acceso a la pagina', async (rol) => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Usuario', rol }))}.test`);
+    render(<BodegaRetiros />);
+    fireEvent.click(screen.getByRole('button', { name: /^Asignaciones Tecnicos/ }));
+    await screen.findByText('Asignaciones a tecnicos (0)');
+    expect(screen.queryByRole('button', { name: 'Asignar equipos a tecnicos', exact: true })).not.toBeInTheDocument();
+    expect(api.asignarInventarioBodegaATecnico).not.toHaveBeenCalled();
+});
+
+test('Inventario puede confirmar la asignacion de un equipo listo a un tecnico', async () => {
+    localStorage.setItem('token', `e30.${btoa(JSON.stringify({ user_id: 1, nombre: 'Inventario', rol: 'inventario' }))}.test`);
+    api.obtenerUsuarios.mockResolvedValue([{ id: 8, name: 'Tecnico de prueba', rol: 'tecnico' }]);
+    api.obtenerInventarioBodegaEquipos.mockResolvedValue([{
+        id_bodega_equipo: 63, equipo_nombre: 'UPS online', numero_serie: 'SERIE-LISTA', codigo: '42101',
+        estado_asignacion: 'en_bodega', estado_equipo: 'Operativo',
+        disponibilidad_asignacion: { estado: 'listo', etiqueta: 'Listo para asignar', asignable: true },
+    }]);
+    api.asignarInventarioBodegaATecnico.mockResolvedValue({ message: 'Equipo asignado a tecnico' });
+    render(<BodegaRetiros />);
+    fireEvent.click(screen.getByRole('button', { name: /^Asignaciones Tecnicos/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Asignar equipos a tecnicos', exact: true }));
+    const dialogo = within(screen.getByRole('dialog', { name: 'Asignar equipos a tecnicos' }));
+    fireEvent.click(await dialogo.findByRole('radio', { name: /SERIE-LISTA/ }));
+    fireEvent.change(dialogo.getByLabelText('Tecnico'), { target: { value: '8' } });
+    expect(dialogo.getByRole('button', { name: 'Confirmar asignacion' })).toBeEnabled();
+    fireEvent.click(dialogo.getByRole('button', { name: 'Confirmar asignacion' }));
+    await waitFor(() => expect(api.asignarInventarioBodegaATecnico).toHaveBeenCalledWith(63, { tecnico_id: 8, observacion: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
 test.each(['admin', 'bodega'])('el rol %s consulta los bultos junto a Generar guia sin modificar nada', async (rol) => {
