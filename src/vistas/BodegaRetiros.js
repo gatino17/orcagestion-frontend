@@ -4011,6 +4011,8 @@ export default function BodegaRetiros() {
                       <td>{formatDateTime(r.updated_at)}</td>
                       <td className="text-center">
                         {r.reserva && canGestionarAsignaciones && <button className="btn btn-sm btn-outline-secondary mb-1" onClick={() => setEquipoReserva(r)}>Cancelar reserva</button>}
+                        {r.reserva && canGestionarAsignaciones && r.reserva.entregado_bodega && String(r.estado_asignacion || 'en_bodega') === 'en_bodega' &&
+                          <button className="btn btn-sm btn-primary mb-1" onClick={() => setShowAsignacionDirectaModal(true)}>Entregar a tecnico</button>}
                         {r.es_manual ? (
                           <div className="d-inline-flex" style={{ gap: 6 }}>
                             {canGestionarAsignaciones && !r.reserva && Number(r.id_bodega_equipo || 0) > 0 && String(r.estado_asignacion || "en_bodega").toLowerCase() === "en_bodega" ? (

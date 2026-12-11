@@ -60,8 +60,8 @@ export default function RevisionEquiposDisponibles({ filas, loading, error, onAc
           <td><div className="revision-disponibles-acciones">
             <button className="btn btn-sm btn-outline-primary" disabled={!!entregando} onClick={() => onAbrirOrden(fila.orden.id_revision_orden, 'ver')}>Ver revision #{fila.orden.id_revision_orden}</button>
             <button className="btn btn-sm btn-warning" aria-label={`Editar revision #${fila.orden.id_revision_orden}`}
-              disabled={loading || !!entregando || !!error || !!fila.detalle.reserva} onClick={() => onAbrirOrden(fila.orden.id_revision_orden, 'editar')}>
-              <i className="fas fa-edit mr-1" aria-hidden="true" />Editar
+              disabled={loading || !!entregando || !!error} onClick={() => onAbrirOrden(fila.orden.id_revision_orden, 'editar')}>
+              <i className="fas fa-edit mr-1" aria-hidden="true" />{fila.detalle.reserva ? 'Editar IP' : 'Editar'}
             </button>
             <button className={`btn btn-sm ${fila.detalle.reserva ? 'btn-outline-secondary' : 'btn-outline-primary'}`}
               disabled={loading || !!entregando || !!error} onClick={() => abrirReserva(fila)}>

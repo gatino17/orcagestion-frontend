@@ -81,7 +81,8 @@ export default function ModalAsignarEquipoTecnico({ onClose, onAsignado }) {
 
   const seleccionado = equipos.find((item) => String(item.id_bodega_equipo) === equipoId);
   const tecnico = tecnicos.find((item) => String(item.id) === tecnicoId);
-  const puedeAsignar = seleccionado?.disponibilidad_asignacion?.asignable === true && !!tecnico && !cargando && !errorCarga && !guardando;
+  const tecnicosDestino = seleccionado?.reserva ? tecnicos.filter((user) => (seleccionado.reserva.tecnicos || []).some((t) => Number(t.id) === Number(user.id))) : tecnicos;
+  const puedeAsignar = seleccionado?.disponibilidad_asignacion?.asignable === true && !!tecnico && tecnicosDestino.includes(tecnico) && !cargando && !errorCarga && !guardando;
   const conteos = useMemo(() => equipos.reduce((total, item) => {
     const estado = item.disponibilidad_asignacion.estado;
     total[estado] = (total[estado] || 0) + 1;
@@ -110,6 +111,7 @@ export default function ModalAsignarEquipoTecnico({ onClose, onAsignado }) {
     try {
       await asignarInventarioBodegaATecnico(seleccionado.id_bodega_equipo, {
         tecnico_id: Number(tecnicoId), observacion: observacion.trim() || null,
+        ...(seleccionado.reserva ? { reserva_id: seleccionado.reserva.id_reserva } : {}),
       });
     } catch (error) {
       enviando.current = false;
@@ -195,18 +197,20 @@ export default function ModalAsignarEquipoTecnico({ onClose, onAsignado }) {
             <div className={`bodega-asignacion-seleccion ${seleccionado?.disponibilidad_asignacion.asignable ? 'con-equipo' : ''}`}>
               <span className="bodega-asignacion-label">Equipo seleccionado</span>
               <strong>{seleccionado?.equipo_nombre || 'Selecciona un equipo de la lista'}</strong>
-              {seleccionado && <><span>Serie {seleccionado.numero_serie}</span><small>{seleccionado.disponibilidad_asignacion.etiqueta}</small></>}
+              {seleccionado && <><span>Serie {seleccionado.numero_serie}</span><small>{seleccionado.disponibilidad_asignacion.etiqueta}</small>
+                {seleccionado.ip_configurada && <small>IP configurada: {seleccionado.ip_configurada}</small>}
+                {seleccionado.reserva && <small>Destino: {seleccionado.reserva.centro} - {seleccionado.reserva.etiqueta}</small>}</>}
             </div>
             <div className="form-group"><label htmlFor="asignacion-tecnico">Tecnico</label>
               <select id="asignacion-tecnico" className="form-control" value={tecnicoId} disabled={guardando || cargando} onChange={(event) => setTecnicoId(event.target.value)}>
                 <option value="">Seleccionar tecnico...</option>
-                {tecnicos.map((user) => <option key={user.id} value={user.id}>{user.name || user.nombre || user.email || `User ${user.id}`}</option>)}
+                {tecnicosDestino.map((user) => <option key={user.id} value={user.id}>{user.name || user.nombre || user.email || `User ${user.id}`}</option>)}
               </select>
             </div>
             <div className="form-group"><label htmlFor="asignacion-observacion">Observacion <span className="text-muted">(opcional)</span></label>
               <textarea id="asignacion-observacion" className="form-control" rows={3} value={observacion} disabled={guardando} onChange={(event) => setObservacion(event.target.value)} placeholder="Motivo de entrega o uso" />
             </div>
-            <p className="bodega-asignacion-ayuda"><i className="fas fa-info-circle" aria-hidden="true" /> Solo puedes asignar los equipos marcados en verde. Los operativos del departamento deben entregarse primero a bodega.</p>
+            <p className="bodega-asignacion-ayuda"><i className="fas fa-info-circle" aria-hidden="true" /> Los reservados solo se entregan a tecnicos del trabajo indicado y despues de su entrega a bodega.</p>
           </aside>
         </div>
         <footer className="bodega-asignacion-footer"><button type="button" className="btn btn-light" disabled={guardando} onClick={onClose}>Cancelar</button>

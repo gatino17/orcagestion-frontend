@@ -505,6 +505,7 @@ export default function RevisionEquipos() {
 
   const actualizarDetalle = (idDetalle, patch) => {
     if (detalleSoloLectura || guardando) return;
+    if ((ordenDetalle?.detalles || []).some((d) => d.reserva) && !Object.hasOwn(patch, 'ip_configurada')) return;
     setOrdenDetalle((prev) => {
       if (!prev) return prev;
       const resultadoSeleccionado = normalizeResultado(patch?.resultado);
@@ -557,6 +558,7 @@ export default function RevisionEquipos() {
         ),
         detalles: (ordenDetalle.detalles || []).map((d) => ({
           id_revision_detalle: d.id_revision_detalle,
+          ip_configurada: d.ip_configurada || null,
                     diagnostico: d.diagnostico || null,
           // Compatibilidad con backends antiguos que aun no aceptan "no_operativo".
           resultado: (() => {
@@ -565,7 +567,10 @@ export default function RevisionEquipos() {
           })(),
         })),
       };
-      const res = await actualizarOrdenRevisionEquipos(ordenDetalle.id_revision_orden, payload);
+      const hayReservas = (ordenDetalle.detalles || []).some((d) => d.reserva);
+      const res = await actualizarOrdenRevisionEquipos(ordenDetalle.id_revision_orden, hayReservas ? {
+        detalles: payload.detalles.map((d) => ({ id_revision_detalle: d.id_revision_detalle, ip_configurada: d.ip_configurada })),
+      } : payload);
       setOrdenDetalle(res?.orden || ordenDetalle);
       await cargarBandeja();
       setShowDetalle(false);
@@ -740,6 +745,7 @@ export default function RevisionEquipos() {
   const esAreaConChecklist = esAreaEnergia || esAreaCamaras;
   const ordenDetalleHistorica = esOrdenHistorica(ordenDetalle);
   const detalleSoloLectura = modoDetalle !== 'editar' || ordenDetalleHistorica;
+  const soloIpReserva = (ordenDetalle?.detalles || []).some((d) => d.reserva);
   const checklistTemplateOptions = esAreaCamaras ? CHECKLIST_TEMPLATE_OPTIONS_CAMARAS : CHECKLIST_TEMPLATE_OPTIONS;
   const equipoPrincipalChecklist = (ordenDetalle?.detalles || [])[0] || null;
   const fechasIngresoBodega = [...new Set((ordenDetalle?.detalles || [])
@@ -1033,7 +1039,7 @@ export default function RevisionEquipos() {
                       className="form-control"
                       rows={2}
                       value={ordenDetalle.observacion || ""}
-                      readOnly={detalleSoloLectura}
+                      readOnly={detalleSoloLectura || soloIpReserva}
                       disabled={guardando}
                       onChange={(e) => { if (!detalleSoloLectura && !guardando) setOrdenDetalle((p) => ({ ...p, observacion: e.target.value })); }}
                     />
@@ -1094,7 +1100,7 @@ export default function RevisionEquipos() {
                                   <select
                                     className={`form-control form-control-sm ${getEstadoClass(r.estado_inicial)}`}
                                     value={r.estado_inicial || ""}
-                                    disabled={detalleSoloLectura || guardando}
+                                    disabled={detalleSoloLectura || soloIpReserva || guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { estado_inicial: e.target.value })}
                                   >
                                     <option value="">-</option>
@@ -1109,7 +1115,7 @@ export default function RevisionEquipos() {
                                   <input
                                     className="form-control form-control-sm"
                                     value={r.observacion_especifica || ""}
-                                    readOnly={detalleSoloLectura}
+                                    readOnly={detalleSoloLectura || soloIpReserva}
                                     disabled={guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { observacion_especifica: e.target.value })}
                                   />
@@ -1120,7 +1126,7 @@ export default function RevisionEquipos() {
                                   <select
                                     className={`form-control form-control-sm ${getEstadoClass(r.estado_final)}`}
                                     value={r.estado_final || ""}
-                                    disabled={detalleSoloLectura || guardando}
+                                    disabled={detalleSoloLectura || soloIpReserva || guardando}
                                     onChange={(e) => actualizarChecklist(r.item, { estado_final: e.target.value })}
                                   >
                                     <option value="">-</option>
@@ -1161,7 +1167,7 @@ export default function RevisionEquipos() {
                         className="form-control form-control-sm revision-estado-orden-select"
                         value={ordenDetalle.estado || "pendiente"}
                         onChange={(e) => { if (!detalleSoloLectura && !guardando) setOrdenDetalle((p) => ({ ...p, estado: e.target.value })); }}
-                        disabled={detalleSoloLectura || guardando}
+                        disabled={detalleSoloLectura || soloIpReserva || guardando}
                       >
                         {ESTADOS.filter((s) => s.value).map((s) => (
                           <option key={s.value} value={s.value}>{s.label}</option>
@@ -1171,12 +1177,14 @@ export default function RevisionEquipos() {
                     </div>
                   </div>
 
-                  <table className="table table-sm table-bordered mb-0">
+                  {(ordenDetalle.detalles || []).some((d) => d.reserva) && <p className="alert alert-info small">Con una reserva activa solo puedes cambiar la IP configurada, antes de entregar a bodega.</p>}
+                  <div className="table-responsive"><table className="table table-sm table-bordered mb-0">
                     <thead>
                       <tr>
                         <th>Equipo</th>
                         <th>Modelo</th>
                         <th>N Serie</th>
+                        <th>IP configurada</th>
                         <th>Diagnostico</th>
                         <th>Estado</th>
                       </tr>
@@ -1187,13 +1195,17 @@ export default function RevisionEquipos() {
                           <td>{d.equipo_nombre || "-"}</td>
                           <td>{d.equipo_nombre || "-"}</td>
                           <td>{d.numero_serie || "-"}</td>
+                          <td style={{ minWidth: 140 }}><input className="form-control form-control-sm" aria-label={`IP configurada ${d.numero_serie || d.equipo_nombre}`}
+                            value={d.ip_configurada || ''} placeholder="Opcional" maxLength={15}
+                            readOnly={detalleSoloLectura || d.disponible_bodega} disabled={guardando}
+                            onChange={(e) => actualizarDetalle(d.id_revision_detalle, { ip_configurada: e.target.value })} /></td>
                           <td>
                             <input
                               className="form-control form-control-sm"
                               value={d.diagnostico || ""}
                               onChange={(e) => actualizarDetalle(d.id_revision_detalle, { diagnostico: e.target.value })}
                               placeholder="Diagnostico breve"
-                              readOnly={detalleSoloLectura}
+                              readOnly={detalleSoloLectura || (ordenDetalle.detalles || []).some((item) => item.reserva)}
                               disabled={guardando}
                             />
                           </td>
@@ -1202,7 +1214,7 @@ export default function RevisionEquipos() {
                               className="form-control form-control-sm"
                               value={d.resultado || ""}
                               onChange={(e) => actualizarDetalle(d.id_revision_detalle, { resultado: e.target.value })}
-                              disabled={detalleSoloLectura || guardando}
+                              disabled={detalleSoloLectura || guardando || (ordenDetalle.detalles || []).some((item) => item.reserva)}
                             >
                               {RESULTADOS.map((r) => (
                                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -1212,7 +1224,7 @@ export default function RevisionEquipos() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
                 <div className="mt-3">
                   <h6 className="mb-2">Historial de eventos</h6>

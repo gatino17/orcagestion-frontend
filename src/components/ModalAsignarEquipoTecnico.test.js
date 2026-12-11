@@ -29,6 +29,20 @@ const completar = () => {
   fireEvent.change(screen.getByLabelText('Tecnico'), { target: { value: '8' } });
 };
 
+test('un reservado entregado a bodega solo ofrece tecnicos del trabajo y envia la reserva', async () => {
+  const reservado = equipo(1, 'reservado', { reserva: { id_reserva: 7, centro: 'Milagro', etiqueta: 'Soporte #12', tecnicos: [{ id: 8 }], entregado_bodega: true }, ip_configurada: '10.10.1.20' });
+  reservado.disponibilidad_asignacion.asignable = true;
+  api.obtenerInventarioBodegaEquipos.mockResolvedValue([reservado]);
+  api.obtenerUsuarios.mockResolvedValue([{ id: 8, name: 'Jonathan Mora', rol: 'tecnico' }, { id: 12, name: 'Otro tecnico', rol: 'tecnico' }]);
+  await abrir();
+  fireEvent.click(screen.getByRole('radio', { name: /SERIE-1/ }));
+  expect(screen.queryByRole('option', { name: 'Otro tecnico' })).toBeNull();
+  expect(screen.getByText('IP configurada: 10.10.1.20')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Tecnico'), { target: { value: '8' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar asignacion' }));
+  await waitFor(() => expect(api.asignarInventarioBodegaATecnico).toHaveBeenCalledWith(1, expect.objectContaining({ tecnico_id: 8, reserva_id: 7 })));
+});
+
 test('consulta disponibilidad actual y muestra colores, etiquetas y contadores por estado', async () => {
   await abrir();
   expect(api.obtenerInventarioBodegaEquipos).toHaveBeenCalledWith({ para_asignacion: '1' });

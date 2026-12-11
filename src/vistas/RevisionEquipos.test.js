@@ -181,7 +181,8 @@ test('reserva para armado y permite cancelar sin registrar entrega a bodega', as
   await waitFor(() => expect(api.reservarEquipoRevision).toHaveBeenCalledWith(1, 10, { tipo: 'armado', destino_id: 27 }));
   expect(await screen.findByLabelText('Reservado para Chidhuapi')).toBeVisible();
   expect(api.entregarDisponiblesRevisionABodega).not.toHaveBeenCalled();
-  expect(tabla.getByRole('button', { name: 'Editar revision #1' })).toBeDisabled();
+  expect(tabla.getByRole('button', { name: 'Editar revision #1' })).toBeEnabled();
+  expect(tabla.getByRole('button', { name: 'Editar revision #1' })).toHaveTextContent('Editar IP');
   fireEvent.click(tabla.getByRole('button', { name: 'Cancelar reserva' }));
   fireEvent.change(screen.getByLabelText('Motivo de cancelacion'), { target: { value: 'Cambio de destino' } });
   api.obtenerOrdenesRevisionEquipos.mockResolvedValue(datos());
@@ -751,6 +752,25 @@ test('Editar en Disponibles permite cambiar y guardar el diagnostico de la orden
     expect.objectContaining({ detalles: [expect.objectContaining({ id_revision_detalle: 10, diagnostico: 'Operativo y probado' })] })));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByTestId('ubicacion').textContent).toBe('/revision-equipos?vista=disponibles');
+});
+
+test('permite cambiar la IP de un reservado sin modificar su diagnostico', async () => {
+  const revisada = orden(1, 'pc', 'PC-01');
+  revisada.detalles[0].reserva = { id_reserva: 7, tipo: 'armado', destino_id: 27, centro: 'Milagro' };
+  revisada.detalles[0].ip_configurada = '10.10.1.20';
+  api.obtenerOrdenesRevisionEquipos.mockResolvedValue([revisada]);
+  api.obtenerOrdenRevisionEquipos.mockResolvedValue(revisada);
+  api.actualizarOrdenRevisionEquipos.mockResolvedValue({ orden: revisada });
+  abrirDisponibles(); await screen.findByText('PC-01');
+  fireEvent.click(screen.getByRole('button', { name: 'Editar revision #1' }));
+  const ip = await screen.findByLabelText('IP configurada PC-01');
+  expect(ip.readOnly).toBe(false);
+  expect(screen.getByPlaceholderText('Diagnostico breve').readOnly).toBe(true);
+  fireEvent.change(ip, { target: { value: '10.10.1.21' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar diagnostico' }));
+  await waitFor(() => expect(api.actualizarOrdenRevisionEquipos).toHaveBeenCalledWith(1, {
+    detalles: [{ id_revision_detalle: 10, ip_configurada: '10.10.1.21' }],
+  }));
 });
 
 test.each(['energia', 'camaras'])('Ver revision bloquea todos los campos del checklist de %s', async (area) => {
