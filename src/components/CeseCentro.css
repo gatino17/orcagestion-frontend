@@ -1,0 +1,26 @@
+.consulta-cese { --cese-acento: #b85b12; padding: 16px; margin-bottom: 12px; border: 1px solid #f0d5bb; border-left: 3px solid #e88b35; border-radius: 14px; background: linear-gradient(120deg, #fff7ed, #fffcf8 70%); color: #71421f; min-width: 0; }
+.consulta-cese__cabecera { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.consulta-cese__icono { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 11px; color: var(--cese-acento); background: #ffead0; }
+.consulta-cese__fecha { flex: 1; min-width: min(180px, 100%); }
+.consulta-cese__fecha small { display: block; color: #9b693d; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.consulta-cese__fecha strong { display: block; margin-top: 2px; color: #111; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.consulta-cese__estado { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 20px; border: 1px solid #f0d2ac; background: #fff2dc; color: #9a500c; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.consulta-cese__estado--pendiente { border-color: #f5c5b9; background: #fff0ea; color: #af432d; }
+.consulta-cese__documentos { margin-top: 13px; border: 1px solid #f1dfcc; border-radius: 10px; background: rgba(255, 255, 255, .85); }
+.consulta-cese__documento { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 11px; }
+.consulta-cese__documento + .consulta-cese__documento { border-top: 1px solid #f1dfcc; }
+.consulta-cese__archivo { color: var(--cese-acento); padding: 7px; background: #fff4e6; border-radius: 7px; }
+.consulta-cese__documento > div { flex: 1; min-width: 130px; }
+.consulta-cese__documento strong { display: block; color: #111; font-size: 13px; font-weight: 600; }
+.consulta-cese__documento small { display: block; margin-top: 2px; color: #987759; font-size: 11px; }
+.consulta-cese__documento a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid #e9c69f; border-radius: 8px; color: var(--cese-acento); background: #fffaf3; font-size: 12px; font-weight: 600; text-decoration: none; }
+.consulta-cese__documento a:hover, .consulta-cese__documento a:focus-visible { background: #9a4c0c; border-color: #9a4c0c; color: #fff; }
+.consulta-cese__documento a:focus-visible { outline: 2px solid #bd6418; outline-offset: 2px; }
+.consulta-cese__agrupados { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: #9b795c; font-size: 10px; }
+.timeline-section--ceses { border-left-color: #f6d7b8; }
+.timeline-section-count--ceses { background: #ffedd5; color: #9a500c; }
+@media (max-width: 480px) {
+  .consulta-cese { padding: 12px; }
+  .consulta-cese__estado { margin-left: 46px; }
+  .consulta-cese__documento a { width: 100%; }
+}

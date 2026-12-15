@@ -39,7 +39,7 @@ test.each(['http://localhost:5000', ''])(
     expect(enlace).not.toHaveAttribute('target');
     fireEvent.click(enlace);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(await screen.findByTitle('Vista previa de Documento del centro')).toHaveAttribute('src', 'blob:documento');
+    expect(await screen.findByTitle('Vista previa de Documento de levantamiento')).toHaveAttribute('src', 'blob:documento');
     expect(obtenerDocumentoCentro).toHaveBeenCalledWith('https://orca.example:24306/api/filtro/documento/Levantamientos/26');
   }
 );
@@ -47,7 +47,7 @@ test.each(['http://localhost:5000', ''])(
 test.each([['traslados', 'Traslados', 'id_traslado'], ['ceses', 'Ceses', 'id_cese'], ['retiros', 'Retiros', 'id_retiro']])(
   'corrige tambien los enlaces antiguos de %s', async (seccion, tipo, campoId) => {
     await abrir({ [seccion]: [{ [campoId]: 26, documento: `http://localhost:5000/api/filtro/documento/${tipo}/26` }] });
-    expect(screen.getByRole('link', { name: 'Ver documento' })).toHaveAttribute('href', `https://orca.example:24306/api/filtro/documento/${tipo}/26`);
+    expect(screen.getByRole('link', { name: seccion === 'ceses' ? 'Ver documento de cese' : 'Ver documento' })).toHaveAttribute('href', `https://orca.example:24306/api/filtro/documento/${tipo}/26`);
   }
 );
 
@@ -86,7 +86,7 @@ test('los documentos vinculados a soportes en terreno usan el mismo visor', asyn
 test('cierra el visor al cambiar de centro', async () => {
   await abrir({ levantamientos: [{ id_levantamiento: 26, documento: '/api/filtro/documento/Levantamientos/26' }] });
   fireEvent.click(screen.getByRole('link', { name: 'Ver documento' }));
-  await screen.findByTitle('Vista previa de Documento del centro');
+  await screen.findByTitle('Vista previa de Documento de levantamiento');
   fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '' } });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:documento');
@@ -96,6 +96,37 @@ const respaldo = (id, nombre, extras = {}) => ({
   origen: 'armado', centro_id: 21, id_respaldo_armado: id, id_armado: 8,
   historial_key: `armado-respaldo-${id}`, nombre, fecha_levantamiento: '2026-11-27',
   tipo_documento: 'pdf', ...extras,
+});
+
+test('el levantamiento manual tiene fecha con mayuscula, tarjeta propia y origen separado del archivo', async () => {
+  await abrir({ levantamientos: [{ id_levantamiento: 26, fecha_levantamiento: '2026-11-26', documento: '/api/filtro/documento/Levantamientos/26' }] });
+  const tarjeta = screen.getByRole('article', { name: 'Levantamiento: Jueves 26/11/2026' });
+  expect(tarjeta).toHaveClass('consulta-levantamiento');
+  expect(within(tarjeta).getByText('Manual')).toBeInTheDocument();
+  expect(within(tarjeta).getByText('Documento del levantamiento')).toBeInTheDocument();
+  expect(within(tarjeta).getByText('Registro #26')).toBeInTheDocument();
+  expect(screen.getByLabelText('Levantamientos: 1 registros')).toHaveTextContent('1');
+  expect(within(tarjeta).queryByText('Con documento')).toBeNull();
+});
+
+test('el levantamiento sin archivo muestra la fecha y sin documento sin inventar enlaces', async () => {
+  await abrir({ levantamientos: [{ id_levantamiento: 26, fecha_levantamiento: '2026-11-26' }] });
+  const tarjeta = screen.getByRole('article', { name: /Levantamiento:/ });
+  expect(within(tarjeta).getByText('Sin documento')).toBeInTheDocument();
+  expect(within(tarjeta).queryByRole('link')).toBeNull();
+  expect(tarjeta.querySelector('.consulta-levantamiento__documento')).toBeNull();
+});
+
+test('el respaldo de armado muestra una sola fecha y conserva la descripcion', async () => {
+  obtenerLevantamientosActas.mockResolvedValue([respaldo(31, 'Plano', {
+    fecha_levantamiento: null, fecha_armado: '2026-11-27', observacion: 'Plano de conexiones del sistema',
+  })]);
+  await abrir();
+  const tarjeta = await screen.findByRole('article', { name: 'Levantamiento: Viernes 27/11/2026' });
+  expect(within(tarjeta).getAllByText('Viernes 27/11/2026')).toHaveLength(1);
+  expect(within(tarjeta).getByText('Desde Armado')).toBeInTheDocument();
+  expect(within(tarjeta).getByText('Respaldo de armado #8')).toBeInTheDocument();
+  expect(within(tarjeta).getByText('Plano de conexiones del sistema')).toBeInTheDocument();
 });
 
 test('consulta la misma fuente que Registros Documentos y muestra los dos respaldos aunque no vengan en el historial', async () => {

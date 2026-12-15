@@ -12,11 +12,13 @@ import './ConsultaCentro.css';
 import { DocumentosIntervencion } from '../components/IntervencionesMantencion';
 import { resolverDocumentoInstalacion } from '../utils/documentosInstalacion';
 import { resolverDocumentoCentro } from '../utils/documentosCentro';
-import RespaldoLevantamientoArmado from '../components/RespaldoLevantamientoArmado';
+import LevantamientoCentro from '../components/LevantamientoCentro';
 import VisorDocumentoCentro from '../components/VisorDocumentoCentro';
 import ModalTopologiaCentro from '../components/ModalTopologiaCentro';
 import useRespaldosArmadoCentro from '../hooks/useRespaldosArmadoCentro';
 import ImagenesGeorreferencialesCentro from '../components/ImagenesGeorreferencialesCentro';
+import CeseCentro from '../components/CeseCentro';
+import { agruparCesesCentro } from '../utils/cesesCentro';
 
 const compararFecha = (campo) => (a, b) => {
   const fechaA = Date.parse(a?.[campo]);
@@ -172,7 +174,7 @@ const ConsultaCentro = () => {
     ].sort(compararFecha('fecha_mantencion')),
     soportes: soportesOrdenados.filter((soporte) => !esSoporteTerreno(soporte)),
     traslados: historial?.historial?.traslados || [],
-    ceses: historial?.historial?.ceses || [],
+    ceses: agruparCesesCentro(historial?.historial?.ceses || []),
     retiros: historial?.historial?.retiros || []
   };
 
@@ -181,7 +183,7 @@ const ConsultaCentro = () => {
       key: 'levantamientos',
       title: 'Levantamientos',
       color: 'info',
-      icon: 'bi bi-file-earmark-text',
+      icon: 'fas fa-clipboard-list',
       items: historialData.levantamientos,
       dateField: 'fecha_levantamiento',
       idField: 'id_levantamiento'
@@ -225,8 +227,8 @@ const ConsultaCentro = () => {
     {
       key: 'ceses',
       title: 'Ceses',
-      color: 'secondary',
-      icon: 'bi bi-x-circle',
+      color: 'warning',
+      icon: 'fas fa-pause-circle',
       items: historialData.ceses,
       dateField: 'fecha_cese',
       idField: 'id_cese'
@@ -528,13 +530,13 @@ const ConsultaCentro = () => {
 
             <div className="consulta-timeline">
               {timelineSections.map((section) => (
-                <div className="timeline-section" key={section.key}>
+                <div className={`timeline-section${['ceses', 'levantamientos'].includes(section.key) ? ` timeline-section--${section.key}` : ''}`} key={section.key}>
                   <div className="timeline-section-header">
                     <span className={`timeline-badge ${section.color}`}>
                       <i className={section.icon} />
                     </span>
                     <h5>{section.title}</h5>
-                    {['mantenciones', 'soportes'].includes(section.key) && (
+                    {['mantenciones', 'soportes', 'ceses', 'levantamientos'].includes(section.key) && (
                       <span className={`timeline-section-count timeline-section-count--${section.key}`}
                         aria-label={`${section.title}: ${section.items.length} registros`}>
                         {section.items.length}
@@ -557,7 +559,12 @@ const ConsultaCentro = () => {
                   </>}
                   {section.key === 'instalaciones' && section.items.length > 0 && <h6 className="consulta-instalaciones-manuales">Instalaciones manuales</h6>}
                   {section.items.length > 0 ? (
-                    section.items.map((item) => (
+                    section.items.map((item) => section.key === 'ceses' ? (
+                      <CeseCentro key={item.historial_key} cese={item} fecha={formatearFecha(item.fecha_cese).replace(/\.$/, '')} onAbrir={setDocumentoVisor} />
+                    ) : section.key === 'levantamientos' ? (
+                      <LevantamientoCentro key={item.historial_key || `${item.origen || 'manual'}-${item.id_respaldo_armado ?? item.id_levantamiento}`}
+                        levantamiento={item} fecha={formatearFecha(item.fecha_levantamiento || item.fecha_armado).replace(/\.$/, '')} onAbrir={setDocumentoVisor} />
+                    ) : (
                       <div
                         className="timeline-item"
                         key={`${section.key}-${item.historial_key || (item.es_soporte_terreno ? `soporte-${item.id_soporte}` : item[section.idField] || Math.random())}`}
@@ -565,9 +572,7 @@ const ConsultaCentro = () => {
                         <span className="timeline-date">
                           {formatearFecha(item[section.dateField])}
                         </span>
-                        {section.key === 'levantamientos' && item.origen === 'armado'
-                          ? <RespaldoLevantamientoArmado documento={item} onAbrir={setDocumentoVisor} />
-                          : section.key === 'mantenciones' && (item.es_soporte_terreno || item.documentos)
+                        {section.key === 'mantenciones' && (item.es_soporte_terreno || item.documentos)
                           ? <>
                             {item.es_soporte_terreno && <p><strong>Mantencion en terreno · Soporte #{item.id_soporte}</strong></p>}
                             <DocumentosIntervencion documentos={item.documentos || []} onAbrir={setDocumentoVisor} />

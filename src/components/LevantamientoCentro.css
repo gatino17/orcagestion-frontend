@@ -1,0 +1,26 @@
+.consulta-levantamiento { --levantamiento-acento: #087da4; min-width: 0; margin-bottom: 12px; padding: 16px; border: 1px solid #cde7ef; border-left: 3px solid #39a9c7; border-radius: 14px; background: linear-gradient(120deg, #f0fafe, #fcfeff 70%); }
+.consulta-levantamiento__cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.consulta-levantamiento__icono { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 11px; color: var(--levantamiento-acento); background: #dbf2fa; }
+.consulta-levantamiento__fecha { flex: 1; min-width: min(180px, 100%); }
+.consulta-levantamiento__fecha small { display: block; color: #48788c; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.consulta-levantamiento__fecha strong { display: block; margin-top: 2px; color: #111; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.consulta-levantamiento__origen { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid #c4e8f2; border-radius: 20px; color: #146582; background: #e7f7fc; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.consulta-levantamiento__origen--pendiente { border-color: #e2d9cc; color: #8b653a; background: #fff8ed; }
+.consulta-levantamiento__documento { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 13px; padding: 11px; border: 1px solid #d9eaf0; border-radius: 10px; background: rgba(255, 255, 255, .9); }
+.consulta-levantamiento__archivo { flex-shrink: 0; padding: 7px; border-radius: 7px; color: var(--levantamiento-acento); background: #eaf7fc; }
+.consulta-levantamiento__detalle { flex: 1; min-width: min(150px, 100%); overflow-wrap: anywhere; }
+.consulta-levantamiento__detalle strong { display: block; color: #111; font-size: 13px; font-weight: 600; }
+.consulta-levantamiento__detalle small { display: block; margin-top: 2px; color: #658395; font-size: 11px; }
+.consulta-levantamiento__documento a, .consulta-levantamiento__documento button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid #a9d6e5; border-radius: 8px; color: var(--levantamiento-acento); background: #f5fcff; font-family: inherit; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.consulta-levantamiento__documento a:hover, .consulta-levantamiento__documento button:hover,
+.consulta-levantamiento__documento a:focus-visible, .consulta-levantamiento__documento button:focus-visible { border-color: #086681; color: #fff; background: #086681; }
+.consulta-levantamiento__documento a:focus-visible, .consulta-levantamiento__documento button:focus-visible { outline: 2px solid #087da4; outline-offset: 2px; }
+.consulta-levantamiento__observacion { margin: 11px 0 0; color: #42586a; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.timeline-section--levantamientos { border-left-color: #cce9f2; }
+.timeline-section--levantamientos .timeline-section-header { flex-wrap: wrap; }
+.timeline-section-count--levantamientos { color: #146582; background: #def2f9; }
+@media (max-width: 480px) {
+  .consulta-levantamiento { padding: 12px; }
+  .consulta-levantamiento__origen { margin-left: 46px; }
+  .consulta-levantamiento__documento a, .consulta-levantamiento__documento button { width: 100%; }
+}
