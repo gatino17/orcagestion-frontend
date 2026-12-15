@@ -1,12 +1,15 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ModalActividad from './ModalActividad';
-import { obtenerInstalacionesActas, registrarInstalacionActas } from '../api';
+import { obtenerInstalacionesActas, registrarInstalacionActas, obtenerImagenesGeorreferenciales } from '../api';
 import { eliminarInstalacionesPorCentro } from '../controllers/actasControllers';
 
 jest.mock('../api', () => ({
   obtenerInstalacionesActas: jest.fn(), registrarInstalacionActas: jest.fn(),
+  obtenerImagenesGeorreferenciales: jest.fn(),
 }));
+
+beforeEach(() => obtenerImagenesGeorreferenciales.mockResolvedValue([]));
 jest.mock('../controllers/actasControllers', () => ({
   cargarActasEntregaSistema: jest.fn(), cargarPermisosTrabajoSistema: jest.fn(),
   eliminarInstalacionesPorCentro: jest.fn(),

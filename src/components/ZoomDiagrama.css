@@ -1,0 +1,8 @@
+.zoom-diagrama { min-width: 0; width: 100%; }
+.zoom-diagrama-controles { display: flex; justify-content: flex-end; margin-bottom: 8px; gap: 3px; }
+.zoom-diagrama-controles button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 30px; padding: 0 8px; border: 1px solid #cbdde9; border-radius: 7px; background: #fff; color: #22618b; font-size: 12px; cursor: pointer; }
+.zoom-diagrama-controles button:disabled { opacity: .4; cursor: default; }
+.zoom-diagrama-controles button:focus-visible { outline: 2px solid #1263aa; outline-offset: 2px; }
+.zoom-diagrama-ventana { overflow: auto; max-height: 68vh; }
+.zoom-diagrama-espacio { position: relative; overflow: hidden; }
+.zoom-diagrama-contenido { position: absolute; top: 0; left: 0; }

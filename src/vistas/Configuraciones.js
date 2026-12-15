@@ -13,6 +13,8 @@ import {
   obtenerPlantillasDiagramas,
 } from "../api";
 import "./Configuraciones.css";
+import { normalizarLienzoLogico } from '../utils/diagramaLogico';
+import ZoomDiagrama from '../components/ZoomDiagrama';
 
 const FORM_INICIAL = {
   nombre: "",
@@ -313,6 +315,7 @@ const leerDiagramaLogico = (valor) => {
       nodos: Array.isArray(contenido.nodos) ? contenido.nodos : [],
       conexiones: Array.isArray(contenido.conexiones) ? contenido.conexiones : [],
       grupos: Array.isArray(contenido.grupos) ? contenido.grupos : [],
+      lienzo: contenido.lienzo,
     };
   } catch {
     return { nodos: [], conexiones: [], grupos: [] };
@@ -401,6 +404,13 @@ function Configuraciones() {
   const [grupoFormulario, setGrupoFormulario] = useState(GRUPO_LOGICO_INICIAL);
   const [guardandoLogico, setGuardandoLogico] = useState(false);
   const [zoomLogico, setZoomLogico] = useState(1);
+  const [lienzoLogico, setLienzoLogico] = useState(null);
+  const lienzoLogicoRef = useRef(null);
+  const zoomLogicoMaximo = Math.min(2, 16000 / (lienzoLogico?.ancho || 980), 16000 / (lienzoLogico?.alto || 420));
+  const ContenedorLogico = modoEditorLogico ? 'div' : ZoomDiagrama;
+  const propsContenedorLogico = modoEditorLogico
+    ? { className: 'config-canvas-scroll logical-scroll' }
+    : { className: 'config-canvas-scroll logical-scroll', dimensiones: lienzoLogico, anchoMinimo: 0, reiniciarKey: seleccionadaId };
 
   const seleccionada = useMemo(
     () => plantillas.find((item) => String(item.id) === String(seleccionadaId)) || plantillas[0] || null,
@@ -543,6 +553,7 @@ function Configuraciones() {
     setNodosLogicos(contenidoLogico.nodos);
     setConexionesLogicas(contenidoLogico.conexiones);
     setGruposLogicos(contenidoLogico.grupos);
+    setLienzoLogico(normalizarLienzoLogico(contenidoLogico.lienzo));
     setModoEditorLogico(false);
     setColocandoNodo(false);
     setColocandoGrupo(false);
@@ -1418,6 +1429,7 @@ function Configuraciones() {
     setNodosLogicos(contenido.nodos);
     setConexionesLogicas(contenido.conexiones);
     setGruposLogicos(contenido.grupos);
+    setZoomLogico(1);
     setModoEditorLogico(false);
     setColocandoNodo(false);
     setColocandoGrupo(false);
@@ -1430,7 +1442,13 @@ function Configuraciones() {
     setGuardandoLogico(true);
     try {
       const respuesta = await guardarContenidoPlantillaDiagrama(seleccionada.id, {
-        diagrama_logico: { version: 1, nodos: nodosLogicos, conexiones: conexionesLogicas, grupos: gruposLogicos },
+        diagrama_logico: {
+          version: 1, nodos: nodosLogicos, conexiones: conexionesLogicas, grupos: gruposLogicos,
+          lienzo: {
+            ancho: Math.round(lienzoLogicoRef.current?.offsetWidth || (lienzoLogico?.ancho || 980) * zoomLogico),
+            alto: Math.round(lienzoLogicoRef.current?.offsetHeight || (lienzoLogico?.alto || 420) * zoomLogico),
+          },
+        },
       });
       const actualizada = respuesta?.plantilla;
       if (actualizada) setPlantillas((actuales) => actuales.map((item) => item.id === actualizada.id ? actualizada : item));
@@ -1877,11 +1895,11 @@ function Configuraciones() {
                         <small>{conectandoNodos ? (nodoOrigenId ? "Selecciona el nodo de destino." : "Selecciona el nodo de origen.") : "Representa el recorrido de red y energia."}</small>
                       </div>
                       <div className="config-editor-actions">
-                        <span className="config-zoom-controls">
-                          <button type="button" onClick={() => setZoomLogico((actual) => Math.max(1, Number((actual - 0.25).toFixed(2))))} disabled={zoomLogico <= 1}><i className="fas fa-search-minus" /></button>
+                        {modoEditorLogico && <span className="config-zoom-controls">
+                          <button type="button" aria-label="Alejar lienzo logico" onClick={() => setZoomLogico((actual) => Math.max(1, Number((actual - 0.25).toFixed(2))))} disabled={zoomLogico <= 1}><i className="fas fa-search-minus" /></button>
                           <small>{Math.round(zoomLogico * 100)}%</small>
-                          <button type="button" onClick={() => setZoomLogico((actual) => Math.min(2, Number((actual + 0.25).toFixed(2))))} disabled={zoomLogico >= 2}><i className="fas fa-search-plus" /></button>
-                        </span>
+                          <button type="button" aria-label="Acercar lienzo logico" onClick={() => setZoomLogico((actual) => Math.min(zoomLogicoMaximo, Number((actual + 0.25).toFixed(2))))} disabled={zoomLogico >= zoomLogicoMaximo}><i className="fas fa-search-plus" /></button>
+                        </span>}
                         {!modoEditorLogico ? (
                           <button type="button" onClick={() => setModoEditorLogico(true)}><i className="fas fa-project-diagram" /> Editar diagrama</button>
                         ) : (
@@ -1913,10 +1931,11 @@ function Configuraciones() {
                       </div>
                     </div>
 
-                    <div className="config-canvas-scroll logical-scroll">
+                    <ContenedorLogico {...propsContenedorLogico}>
                       <div
                         className={`config-logical-canvas ${modoEditorLogico ? "editing" : ""} ${colocandoNodo || colocandoGrupo ? "placing" : ""}`}
-                        style={{ width: `${zoomLogico * 100}%`, height: `${420 * zoomLogico}px` }}
+                        ref={lienzoLogicoRef}
+                        style={{ width: lienzoLogico ? `${lienzoLogico.ancho * zoomLogico}px` : `${zoomLogico * 100}%`, height: `${(lienzoLogico?.alto || 420) * zoomLogico}px` }}
                         onClick={manejarClickLienzoLogico}
                       >
                         {gruposLogicos.map((grupo) => (
@@ -2008,8 +2027,7 @@ function Configuraciones() {
                           </div>
                         )}
                       </div>
-                    </div>
-
+                    </ContenedorLogico>
                     {nodosLogicos.length > 0 && (
                       <div className="config-marker-list logical-list">
                         {nodosLogicos.map((nodo) => (

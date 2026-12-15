@@ -29,13 +29,27 @@ import { cargarCentrosActas } from '../controllers/actasControllers';
 
 import IntervencionesMantencion from '../components/IntervencionesMantencion';
 import RegistroInstalacionManual from '../components/RegistroInstalacionManual';
+import ImagenesGeorreferencialesCentro from '../components/ImagenesGeorreferencialesCentro';
 import RegistroLevantamientoManual from '../components/RegistroLevantamientoManual';
+import './ModalActividad.css';
+import { validarDocumentoCese } from '../utils/documentosCese';
 import { useRef } from 'react';
+
+const formatDateInput = (value) => {
+    if (!value) return '';
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+        return value.slice(0, 10);
+    }
+    parsed.setMinutes(parsed.getMinutes() + parsed.getTimezoneOffset());
+    return parsed.toISOString().split('T')[0];
+};
 
 function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'levantamiento' }) {
     const [tipoActividad, setTipoActividad] = useState(tipoInicial || 'levantamiento');
     const [fecha, setFecha] = useState('');
     const [documento, setDocumento] = useState(null);
+    const [errorCese, setErrorCese] = useState('');
 
     const [observacion, setObservacion] = useState('');
     const [precio, setPrecio] = useState('');
@@ -99,16 +113,6 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
     
 
 
-    const formatDateInput = (value) => {
-        if (!value) return '';
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return value.slice(0, 10);
-        }
-        parsed.setMinutes(parsed.getMinutes() + parsed.getTimezoneOffset());
-        return parsed.toISOString().split('T')[0];
-    };
-
     const formatDateDisplay = (value) => {
         if (!value) return '-';
         const parsed = new Date(value);
@@ -116,6 +120,17 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
         parsed.setMinutes(parsed.getMinutes() + parsed.getTimezoneOffset());
         return parsed.toLocaleDateString('es-CL');
     };
+
+    useEffect(() => {
+        if (tipoActividad !== 'cese') return;
+        const fechaOrigen = actividad.cese_fecha || (
+            (actividad.estado || '').toLowerCase() === 'cese' ? actividad.centro_fecha_termino : null
+        );
+        setFecha(formatDateInput(fechaOrigen));
+        setDocumento(null);
+        setErrorFecha(false);
+        setErrorCese('');
+    }, [tipoActividad, actividad.id_centro, actividad.cese_fecha, actividad.centro_fecha_termino, actividad.estado]);
 
     useEffect(() => {
         setTipoActividad(tipoInicial || 'levantamiento');
@@ -145,7 +160,11 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
         } else if (tipoActividad === 'cese') {
             if (fecha) formData.append('fecha_cese', fecha);
             if (documento) formData.append('documento_cese', documento);
-            await guardarCeseActas(formData);  // Guardar cese
+            const resultado = await guardarCeseActas(formData);
+            if (resultado?.success === false) {
+                setErrorCese(resultado.error?.response?.data?.error || 'No se pudo guardar el documento. Conservamos tus cambios para reintentar.');
+                return;
+            }
         } else if (tipoActividad === 'retiro') {
             if (fecha) formData.append('fecha_de_retiro', fecha);
             if (documento) formData.append('documento', documento);
@@ -317,7 +336,53 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
                         {/* Mostrar campos según el tipo de actividad */}
                         {tipoActividad === 'levantamiento' && <RegistroLevantamientoManual key={actividad.id_centro} actividad={actividad}
                             onSaved={recargarDatos} onBusyChange={setGuardandoDocumento} />}
-                        {(tipoActividad === 'cese' || tipoActividad === 'retiro' || tipoActividad === 'traslado') && (
+                        {tipoActividad === 'cese' && (
+                            <section className="registro-cese" aria-label="Respaldo de cese">
+                                <header className="registro-cese__header">
+                                    <span className="registro-cese__icono" aria-hidden="true"><i className="fas fa-pause-circle" /></span>
+                                    <div className="registro-cese__titulo">
+                                        <span className="registro-cese__etiqueta">RESPALDO DOCUMENTAL</span>
+                                        <h5>Cese del centro</h5>
+                                        <p>{actividad.nombre_centro || 'Registro de cese y su documento de respaldo.'}</p>
+                                    </div>
+                                    <span className={`registro-cese__estado ${!documento && actividad.cese_documento ? 'registro-cese__estado--adjunto' : ''}`}>
+                                        <i className={`fas ${documento || actividad.cese_documento ? 'fa-check-circle' : 'fa-file-alt'}`} aria-hidden="true" />
+                                        {documento ? 'Por guardar' : actividad.cese_documento ? 'Con documento' : 'Sin documento'}
+                                    </span>
+                                </header>
+                                <div className="registro-cese__fecha">
+                                    <label htmlFor="cese-fecha"><i className="far fa-calendar-alt" aria-hidden="true" /> Fecha de cese</label>
+                                    <input id="cese-fecha" type="date" className={`form-control ${errorFecha ? 'is-invalid' : ''}`}
+                                        value={fecha} required aria-invalid={errorFecha} aria-describedby="cese-fecha-ayuda"
+                                        onChange={(event) => { setFecha(event.target.value); if (event.target.value) setErrorFecha(false); }} />
+                                    <small id="cese-fecha-ayuda" className={errorFecha ? 'text-danger' : ''}>
+                                        {errorFecha ? 'Este campo es obligatorio.' : 'Fecha registrada para el cese del centro.'}
+                                    </small>
+                                </div>
+                                <label className="registro-cese__label" htmlFor="cese-documento">Documento de cese</label>
+                                <div className="registro-cese__adjunto">
+                                    <span className="registro-cese__archivo-icono" aria-hidden="true"><i className={`fas ${documento || actividad.cese_documento ? 'fa-file-alt' : 'fa-paperclip'}`} /></span>
+                                    <div className="registro-cese__archivo">
+                                        <strong>{documento?.name || (actividad.cese_documento ? 'Documento adjunto' : 'Adjunta el respaldo del cese')}</strong>
+                                        <small>{documento ? 'Seleccionado para guardar' : actividad.cese_documento ? 'Respaldo registrado para este centro' : 'Selecciona el archivo desde tu equipo'}</small>
+                                    </div>
+                                    <label htmlFor="cese-documento" className="btn btn-sm btn-outline-primary mb-0">
+                                        <i className="fas fa-paperclip mr-1" aria-hidden="true" />
+                                        {documento || actividad.cese_documento ? 'Cambiar archivo' : 'Elegir archivo'}
+                                    </label>
+                                    <input id="cese-documento" type="file" className="sr-only visually-hidden" required accept=".pdf,.jpg,.jpeg,.png"
+                                        onChange={(event) => {
+                                            const archivo = event.target.files?.[0]; event.target.value = '';
+                                            if (!archivo) return;
+                                            const error = validarDocumentoCese(archivo);
+                                            setErrorCese(error);
+                                            if (!error) setDocumento(archivo);
+                                        }} />
+                                </div>
+                                {errorCese && <div className="alert alert-danger mt-3 mb-0" role="alert">{errorCese}</div>}
+                            </section>
+                        )}
+                        {(tipoActividad === 'retiro' || tipoActividad === 'traslado') && (
                             <div className="form-group">
                                 <label>Fecha</label>
                                 <input 
@@ -335,7 +400,7 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
                         )}
 
                         {/* campo documento formulario general para las demas actividades */}
-                        {tipoActividad !== 'mantencion' && tipoActividad !== 'instalacion' && tipoActividad !== 'levantamiento' && (
+                        {tipoActividad !== 'mantencion' && tipoActividad !== 'instalacion' && tipoActividad !== 'levantamiento' && tipoActividad !== 'cese' && (
                             <div className="form-group">
                                 <label>Documento General</label>
                                 <input 
@@ -451,8 +516,12 @@ function ModalActividad({ actividad, onClose, recargarDatos, tipoInicial = 'leva
                           {/* Mostrar campos específicos para instalaciones */}
                         {tipoActividad === 'instalacion' && (
                         <>
+                            <fieldset disabled={guardandoDocumento} className="border-0 p-0 w-100">
                             <RegistroInstalacionManual key={actividad.id_centro} actividad={actividad}
                                 onSaved={recargarDatos} onBusyChange={setGuardandoDocumento} />
+                            <ImagenesGeorreferencialesCentro key={`geo-${actividad.id_centro}`} centroId={actividad.id_centro} editar
+                                onSaved={recargarDatos} onBusyChange={setGuardandoDocumento} />
+                            </fieldset>
                             <div className="mt-4">
                                 <div className="d-flex align-items-center justify-content-between mb-2">
                                     <h5 className="mb-0">Actas sistema</h5>

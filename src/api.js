@@ -202,7 +202,7 @@ export const crearCentro = async (centro) => {
 // Actualizar un centro existente
 export const actualizarCentro = async (id, centro) => {
     try {
-        const response = await axios.put(`${BASE_URL}/centros/${id}`, centro);
+        const response = await axios.put(`${BASE_URL}/centros/${id}`, centro, authHeaders());
         return response.data;
     } catch (error) {
         throw error;
@@ -1164,7 +1164,7 @@ export const obtenerCesesActas = async (centroId) => {
 export const registrarCeseActas = async (formData) => {
     try {
         const response = await axios.post(`${BASE_URL}/actas/ceses`, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
+            ...authHeaders()
         });
         return response.data;
     } catch (error) {
@@ -2648,4 +2648,21 @@ export const obtenerSaldosRendicion = async (params = {}) => {
         console.error("Error al obtener saldos de rendicion:", error);
         throw error;
     }
+};
+
+export const obtenerImagenesGeorreferenciales = async (centroId) => {
+    const response = await axios.get(`${BASE_URL}/instalaciones/centros/${centroId}/imagenes-georreferenciales`, authHeaders());
+    return response.data;
+};
+
+export const guardarImagenesGeorreferenciales = async (centroId, data) => {
+    const response = await axios.put(`${BASE_URL}/instalaciones/centros/${centroId}/imagenes-georreferenciales`, data, authHeaders());
+    return response.data;
+};
+
+export const obtenerImagenGeorreferencial = async (centroId, imagenId) => {
+    const response = await axios.get(`${BASE_URL}/instalaciones/centros/${centroId}/imagenes-georreferenciales/${imagenId}`, {
+        ...authHeaders(), responseType: 'blob',
+    });
+    return response.data;
 };

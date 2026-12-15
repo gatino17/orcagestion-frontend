@@ -676,6 +676,17 @@
   background: linear-gradient(120deg, #f97316, #ea580c);
 }
 
+.centro-form-fields { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.centro-cese-adjunto { display: flex; align-items: center; gap: 9px; }
+.centro-cese-adjunto .form-control { flex: 1; min-width: 0; }
+.centro-cese-adjunto__boton { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border: 1px solid #bfdaeb; border-radius: 10px; background: #edf7ff; color: #1479b8; }
+.centro-cese-adjunto__boton:hover { background: #dfefff; }
+.centro-cese-adjunto__boton:focus-visible { outline: 2px solid #1479b8; outline-offset: 3px; }
+.centro-cese-adjunto__boton--guardado { background: #edf8f1; border-color: #bfe0ce; color: #237b52; }
+.centro-cese-adjunto__nota { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; margin-top: 7px; color: #7a6b5e; font-size: 11px; }
+.centro-cese-adjunto__nota > span { min-width: 0; overflow-wrap: anywhere; }
+.centro-cese-adjunto__nota > small { flex-basis: 100%; }
+
 
 .centro-modal-dialog {
   max-width: min(1180px, 96vw);

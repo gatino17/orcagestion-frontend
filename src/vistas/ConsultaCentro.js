@@ -16,6 +16,7 @@ import RespaldoLevantamientoArmado from '../components/RespaldoLevantamientoArma
 import VisorDocumentoCentro from '../components/VisorDocumentoCentro';
 import ModalTopologiaCentro from '../components/ModalTopologiaCentro';
 import useRespaldosArmadoCentro from '../hooks/useRespaldosArmadoCentro';
+import ImagenesGeorreferencialesCentro from '../components/ImagenesGeorreferencialesCentro';
 
 const compararFecha = (campo) => (a, b) => {
   const fechaA = Date.parse(a?.[campo]);
@@ -514,6 +515,8 @@ const ConsultaCentro = () => {
                 </button>
               </div>
             </div>
+            <ImagenesGeorreferencialesCentro key={`geo-${selectedCentro}`} centroId={selectedCentro}
+              imagenes={String(historial?.centro?.id_centro) === String(selectedCentro) ? (historial?.imagenes_georreferenciales || []) : []} />
           </div>
 
           {/* TARJETA: HISTORIAL */}

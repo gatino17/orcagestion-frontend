@@ -70,10 +70,12 @@ export const cargarCentrosClientes = async () => {
 // Modificar un centro existente
 export const modificarCentro = async (id, centro, callback) => {
     try {
-        await actualizarCentro(id, centro);
-        callback(); // Llama a la función para recargar la lista de centros
+        const resultado = await actualizarCentro(id, centro);
+        if (callback) callback();
+        return resultado;
     } catch (error) {
         console.error('Error al actualizar centro:', error);
+        throw error;
     }
 };
 

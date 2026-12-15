@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DataTable from 'react-data-table-component';
 import { agregarCentro, cargarCentros, modificarCentro, borrarCentro} from '../controllers/centrosControllers';
 import { cargarClientes } from '../controllers/clienteControllers';
 import { cargarTodasRazonesSociales } from '../controllers/razonSocialControllers';
 import './Centros.css';
 import { jwtDecode } from 'jwt-decode';
+import { validarDocumentoCese } from '../utils/documentosCese';
 
 const AREAS_CENTRO = [
     'Chilo\u00e9',
@@ -51,6 +52,10 @@ function Centros() {
     const [fechaInstalacion, setFechaInstalacion] = useState('');
     const [fechaActivacion, setFechaActivacion] = useState('');
     const [fechaTermino, setFechaTermino] = useState('');
+    const [documentoCese, setDocumentoCese] = useState(null);
+    const [errorDocumentoCese, setErrorDocumentoCese] = useState('');
+    const [guardandoCentro, setGuardandoCentro] = useState(false);
+    const documentoCeseRef = useRef(null);
     const [cantidadRadares, setCantidadRadares] = useState(0);
     const [cantidadCamaras, setCantidadCamaras] = useState(0);
     const [baseTierra, setBaseTierra] = useState(false);
@@ -99,9 +104,9 @@ function Centros() {
 
     const normalizarFechaInput = (fecha) => {
         if (!fecha) return '';
+        if (/^\d{4}-\d{2}-\d{2}/.test(fecha)) return fecha.slice(0, 10);
         const parsed = new Date(fecha);
         if (Number.isNaN(parsed.getTime())) return '';
-        parsed.setMinutes(parsed.getMinutes() - parsed.getTimezoneOffset());
         return parsed.toISOString().split('T')[0];
     };
     const esCentroTipoCentral = (centro) => {
@@ -552,6 +557,11 @@ function Centros() {
 
 
     const handleGuardarCentro = async () => {
+        if (guardandoCentro) return;
+        if (editarCentro && estado === 'cese' && documentoCese && !fechaTermino) {
+            setErrorDocumentoCese('Indica la fecha de termino por cese antes de guardar el documento.');
+            return;
+        }
         const datosCentro = {
             cliente_id: clienteId,
             razon_social_id: razonSocialId,
@@ -574,13 +584,21 @@ function Centros() {
             es_central: esCentral,
         };
 
+        setGuardandoCentro(true);
+        setErrorDocumentoCese('');
         try {
           if (editarCentro) {
               // Log para verificar los datos que se envían
               console.log("Editando centro:", editarCentro.id, datosCentro);
               
               // Modo de edición: actualizar el centro existente
-              await modificarCentro(editarCentro.id, datosCentro);
+              let payload = datosCentro;
+              if (estado === 'cese' && documentoCese) {
+                  payload = new FormData();
+                  payload.append('datos_centro', JSON.stringify(datosCentro));
+                  payload.append('documento_cese', documentoCese);
+              }
+              await modificarCentro(editarCentro.id, payload);
               alert('Centro actualizado exitosamente');
           } else {
               // Modo de creación: agregar un nuevo centro
@@ -594,12 +612,19 @@ function Centros() {
          window.$('#modalCentro').modal('hide');
           resetForm();
       } catch (error) {
-          alert('Error al guardar el centro');
+          const mensaje = error.response?.data?.message || 'Error al guardar el centro. Conservamos tus cambios para reintentar.';
+          setErrorDocumentoCese(mensaje);
+          alert(mensaje);
           console.error(error);
+      } finally {
+          setGuardandoCentro(false);
       }
     };
 
       const handleEditarCentro = (centro) => {
+        setDocumentoCese(null);
+        setErrorDocumentoCese('');
+        if (documentoCeseRef.current) documentoCeseRef.current.value = '';
         // Establece los valores del formulario con los datos del centro seleccionado
         const clienteAsignadoId = centro.cliente_id || clientes.find((cliente) =>
           String(cliente.nombre || '').trim().toLowerCase() === String(centro.cliente || '').trim().toLowerCase()
@@ -675,6 +700,9 @@ function Centros() {
             setFechaInstalacion('');
             setFechaActivacion('');
             setFechaTermino('');
+            setDocumentoCese(null);
+            setErrorDocumentoCese('');
+            if (documentoCeseRef.current) documentoCeseRef.current.value = '';
             setCantidadRadares(0);
             setCantidadCamaras(0);
             setBaseTierra(false);
@@ -805,7 +833,7 @@ function Centros() {
                 name: 'Acciones',
                 cell: (row) => (
                     <div className="d-flex justify-content-around">
-                        <button className="btn btn-warning btn-sm" onClick={() => handleEditarCentro(row)}>
+                        <button className="btn btn-warning btn-sm" aria-label={`Editar centro ${row.nombre}`} onClick={() => handleEditarCentro(row)}>
                           <i className="fas fa-edit"></i></button>
                         <button className="btn btn-danger btn-sm" onClick={() => handleEliminarCentro(row.id)}><i className="fas fa-trash-alt"></i></button>
                     </div>
@@ -1350,12 +1378,14 @@ function Centros() {
                     <div className="modal-content">
                         <div className="modal-header">
                             <h5 className="modal-title" id="modalCentroLabel">{editarCentro ? 'Editar Centro' : 'Crear Centro'}</h5>
-                            <button type="button" className="close" data-dismiss="modal" aria-label="Close">
+                            <button type="button" className="close" data-dismiss="modal" aria-label="Close" disabled={guardandoCentro}>
                                 <span aria-hidden="true">&times;</span>
                             </button>
                         </div>
                         <div className="modal-body">
+                            {errorDocumentoCese && <div className="alert alert-danger" role="alert">{errorDocumentoCese}</div>}
                             <form className="centro-premium-form">
+                                <fieldset className="centro-form-fields" disabled={guardandoCentro}>
                                 <div className="centro-form-grid">
                                     <section className="centro-form-panel centro-form-panel--identity">
                                         <div className="centro-form-panel-header">
@@ -1504,8 +1534,11 @@ function Centros() {
 
                                         <div className="form-row">
                                             <div className="form-group col-md-6">
-                                                <label>Estado</label>
-                                                <select className="form-control" value={estado} onChange={(e) => setEstado(e.target.value)}>
+                                                <label htmlFor="centro-estado">Estado</label>
+                                                <select id="centro-estado" className="form-control" value={estado} onChange={(event) => {
+                                                    setEstado(event.target.value); setDocumentoCese(null); setErrorDocumentoCese('');
+                                                    if (documentoCeseRef.current) documentoCeseRef.current.value = '';
+                                                }}>
                                                     <option value="activo">Activo</option>
                                                     <option value="traslado">Traslado</option>
                                                     <option value="cese">Cese</option>
@@ -1530,16 +1563,34 @@ function Centros() {
                                                 <h5 className="centro-form-section-title centro-form-section-title--cese">Fecha de termino por cese</h5>
                                                 <div className="centro-form-dates">
                                                     <div className="form-group highlight-termination">
-                                                        <label>
+                                                        <label htmlFor="centro-fecha-cese">
                                                             Fecha de Termino
                                                             <span className="date-pill date-pill--cese">Cese</span>
                                                         </label>
-                                                        <input
-                                                            type="date"
-                                                            className="form-control"
-                                                            value={fechaTermino}
-                                                            onChange={(e) => setFechaTermino(e.target.value)}
-                                                        />
+                                                        <div className="centro-cese-adjunto">
+                                                            <input id="centro-fecha-cese" type="date" className="form-control"
+                                                                value={fechaTermino} onChange={(event) => setFechaTermino(event.target.value)} />
+                                                            {editarCentro && <>
+                                                                <button type="button" className={`centro-cese-adjunto__boton ${editarCentro.cese_documento && !documentoCese ? 'centro-cese-adjunto__boton--guardado' : ''}`}
+                                                                    aria-label="Adjuntar documento de cese" title={documentoCese ? documentoCese.name : editarCentro.cese_documento ? 'Cambiar documento de cese' : 'Adjuntar documento de cese'}
+                                                                    onClick={() => documentoCeseRef.current?.click()}>
+                                                                    <i className="fas fa-paperclip" aria-hidden="true" />
+                                                                </button>
+                                                                <input type="file" className="sr-only visually-hidden" aria-label="Seleccionar documento de cese" accept=".pdf,.jpg,.jpeg,.png"
+                                                                    ref={documentoCeseRef} onChange={(event) => {
+                                                                        const archivo = event.target.files?.[0]; event.target.value = '';
+                                                                        if (!archivo) return;
+                                                                        const error = validarDocumentoCese(archivo);
+                                                                        setErrorDocumentoCese(error);
+                                                                        if (!error) setDocumentoCese(archivo);
+                                                                    }} />
+                                                            </>}
+                                                        </div>
+                                                        {editarCentro && <div className="centro-cese-adjunto__nota">
+                                                            <span>{documentoCese ? documentoCese.name : editarCentro.cese_documento ? 'Documento registrado en Registro Documentos.' : 'PDF, JPG o PNG. Hasta 10 MB.'}</span>
+                                                            {documentoCese && <button type="button" className="btn btn-sm btn-link" aria-label="Quitar documento seleccionado" onClick={() => setDocumentoCese(null)}><i className="fas fa-times" aria-hidden="true" /></button>}
+                                                            {documentoCese && <small>Se adjuntara al guardar el centro.</small>}
+                                                        </div>}
                                                     </div>
                                                 </div>
                                             </div>
@@ -1599,11 +1650,12 @@ function Centros() {
                                         </div>
                                     </section>
                                 </div>
+                                </fieldset>
                             </form>
                         </div>
                         <div className="modal-footer">
-                            <button type="button" className="btn btn-secondary" data-dismiss="modal">Cerrar</button>
-                            <button type="button" className="btn btn-primary" onClick={handleGuardarCentro}>Guardar Centro</button>
+                            <button type="button" className="btn btn-secondary" data-dismiss="modal" disabled={guardandoCentro}>Cerrar</button>
+                            <button type="button" className="btn btn-primary" onClick={handleGuardarCentro} disabled={guardandoCentro}>{guardandoCentro ? 'Guardando...' : 'Guardar Centro'}</button>
                         </div>
                     </div>
                 </div>

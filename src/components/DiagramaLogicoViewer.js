@@ -1,4 +1,6 @@
 import React, { useMemo } from "react";
+import { normalizarLienzoLogico } from '../utils/diagramaLogico';
+import ZoomDiagrama from './ZoomDiagrama';
 import "./DiagramaLogicoViewer.css";
 
 const ICONOS = {
@@ -30,6 +32,7 @@ const leerContenido = (valor) => {
       nodos: Array.isArray(contenido.nodos) ? contenido.nodos : [],
       conexiones: Array.isArray(contenido.conexiones) ? contenido.conexiones : [],
       grupos: Array.isArray(contenido.grupos) ? contenido.grupos : [],
+      lienzo: contenido.lienzo,
     };
   } catch {
     return { nodos: [], conexiones: [], grupos: [] };
@@ -130,6 +133,7 @@ const DiagramaLogicoViewer = ({ plantilla, fallaActiva = null }) => {
     () => resolverNodoFalla(contenido.nodos, fallaActiva),
     [contenido.nodos, fallaActiva]
   );
+  const lienzo = normalizarLienzoLogico(contenido.lienzo);
 
   if (!contenido.nodos.length && !contenido.grupos.length) {
     return (
@@ -141,8 +145,8 @@ const DiagramaLogicoViewer = ({ plantilla, fallaActiva = null }) => {
   }
 
   return (
-    <div className="diagram-viewer-scroll">
-      <div className="diagram-viewer-canvas">
+    <ZoomDiagrama className="diagram-viewer-scroll" dimensiones={lienzo} reiniciarKey={plantilla?.diagrama_logico_json}>
+      <div className="diagram-viewer-canvas" style={lienzo ? { width: lienzo.ancho, minWidth: lienzo.ancho, height: lienzo.alto } : undefined}>
         {contenido.grupos.map((grupo) => (
           <div
             className="diagram-viewer-group"
@@ -202,7 +206,7 @@ const DiagramaLogicoViewer = ({ plantilla, fallaActiva = null }) => {
           </div>
         )}
       </div>
-    </div>
+    </ZoomDiagrama>
   );
 };
 

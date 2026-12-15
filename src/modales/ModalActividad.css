@@ -1,0 +1,28 @@
+.registro-cese { margin-top: 16px; padding: 22px; border: 1px solid #e6dfd3; border-radius: 16px; background: linear-gradient(140deg, #fff8ee, #fff 62%); color: #344961; }
+.registro-cese__header { display: flex; align-items: flex-start; gap: 13px; padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid #eee7dd; }
+.registro-cese__icono { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 13px; background: #ffebd0; color: #b96c19; font-size: 20px; }
+.registro-cese__titulo { flex: 1; min-width: 0; }
+.registro-cese__etiqueta { color: #996125; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.registro-cese h5 { margin: 3px 0 5px; font-size: 20px; }
+.registro-cese__titulo p { margin: 0; color: #778495; font-size: 13px; overflow-wrap: anywhere; }
+.registro-cese__estado { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid #ebdfcf; border-radius: 20px; color: #936b3f; background: #fff8ef; font-size: 11px; white-space: nowrap; }
+.registro-cese__estado--adjunto { color: #28715b; border-color: #d1e9dd; background: #edf8f2; }
+.registro-cese__fecha { max-width: 300px; margin-bottom: 22px; }
+.registro-cese__fecha label, .registro-cese__label { display: block; margin-bottom: 8px; color: #425b72; font-size: 13px; font-weight: 600; }
+.registro-cese__fecha label i { margin-right: 6px; color: #b1793b; }
+.registro-cese__fecha .form-control { border-color: #d8dfE7; border-radius: 9px; }
+.registro-cese__fecha .is-invalid { border-color: #dc3545; }
+.registro-cese__fecha small, .registro-cese__archivo small { display: block; margin-top: 6px; font-size: 12px; color: #7a8b9c; }
+.registro-cese__adjunto { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px dashed #c5d6e4; border-radius: 12px; background: #fff; }
+.registro-cese__archivo-icono { display: grid; place-items: center; width: 36px; height: 40px; flex-shrink: 0; border-radius: 9px; background: #edf4fa; color: #2978ac; }
+.registro-cese__archivo { flex: 1 1 170px; min-width: 0; }
+.registro-cese__archivo strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.registro-cese__archivo small { margin-top: 3px; }
+.registro-cese__adjunto .btn { border-radius: 8px; }
+@media (max-width: 575px) {
+  .registro-cese { padding: 16px; }
+  .registro-cese__header { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+  .registro-cese__estado { grid-column: 2; justify-self: start; }
+  .registro-cese__fecha { max-width: none; }
+  .registro-cese__adjunto { padding: 13px; gap: 10px; }
+}

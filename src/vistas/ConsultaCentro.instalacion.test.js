@@ -2,12 +2,12 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ConsultaCentro from './ConsultaCentro';
 import { obtenerClientes, obtenerCentrosPorCliente, obtenerHistorialCentro } from '../controllers/consultaCentroControllers';
-import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerLevantamientosActas } from '../api';
+import { obtenerActasEntrega, obtenerPermisosTrabajo, obtenerLevantamientosActas, obtenerImagenGeorreferencial } from '../api';
 
 jest.mock('../controllers/consultaCentroControllers', () => ({
   obtenerClientes: jest.fn(), obtenerCentrosPorCliente: jest.fn(), obtenerHistorialCentro: jest.fn(), obtenerHistorialCentroPDF: jest.fn(),
 }));
-jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn(), obtenerLevantamientosActas: jest.fn() }));
+jest.mock('../api', () => ({ obtenerActasEntrega: jest.fn(), obtenerPermisosTrabajo: jest.fn(), obtenerLevantamientosActas: jest.fn(), obtenerImagenGeorreferencial: jest.fn() }));
 
 const acta = { id_acta_entrega: 22, centro_id: 21, fecha_registro: '2026-09-13', tipo_instalacion: 'instalacion',
   tecnico_1: 'Gustavo Mella', tecnico_2: 'Renato Vega', recepciona_nombre: 'Receptor centro', armado_id: 21 };
@@ -33,6 +33,25 @@ const seleccionarCentro = (centro = '21') => {
   fireEvent.change(screen.getByLabelText('Seleccionar cliente'), { target: { value: '1' } });
   fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: centro } });
 };
+
+test('muestra referencias bajo los botones del centro y las limpia al cambiar centro', async () => {
+  URL.createObjectURL = jest.fn(() => 'blob:geo');
+  URL.revokeObjectURL = jest.fn();
+  obtenerImagenGeorreferencial.mockResolvedValue(new Blob(['imagen'], { type: 'image/jpeg' }));
+  obtenerHistorialCentro.mockImplementation((id, ok) => ok({ ...historial(id), imagenes_georreferenciales: id === '21'
+    ? [{ id_imagen: 1, centro_id: 21, posicion: 1, nombre: 'centro.jpg' }] : [] }));
+  render(<ConsultaCentro />);
+  seleccionarCentro();
+  const imagen = await screen.findByRole('img', { name: 'Imagen georreferencial 1' });
+  const acciones = screen.getByRole('button', { name: /Diagrama pont/ });
+  expect(acciones.compareDocumentPosition(imagen) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(imagen);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Ampliar imagen/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Geo-referencia' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Seleccionar centro'), { target: { value: '24' } });
+  await waitFor(() => expect(screen.queryByLabelText('Geo-referencia')).not.toBeInTheDocument());
+});
 
 test('does not request system documents before selecting a center', () => {
   render(<ConsultaCentro />);
