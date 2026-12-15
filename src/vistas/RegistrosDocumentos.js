@@ -361,7 +361,7 @@ function RegistrosDocumentos() {
                     <small>Documento</small>
                     {documento ? (
                         <a
-                            href={documento}
+                            href={resolverDocumentoCentro(documento)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="registro-doc-link registro-doc-link--icon"
@@ -586,7 +586,7 @@ function RegistrosDocumentos() {
             name: 'Documento',
             cell: row => (
                 row.documento ? (
-                    <a href={row.documento} target="_blank" rel="noopener noreferrer">Ver Documento</a>
+                    <a href={resolverDocumentoCentro(row.documento)} target="_blank" rel="noopener noreferrer">Ver Documento</a>
                 ) : 'No Disponible'
             )
         },

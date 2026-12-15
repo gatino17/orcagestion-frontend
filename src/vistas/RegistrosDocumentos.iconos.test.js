@@ -42,6 +42,25 @@ test('traslado aparece inmediatamente despues de cese en la tabla', async () => 
   ]);
 });
 
+test.each(['http://localhost:5000', 'http://127.0.0.1:5000', 'http://servidor-anterior:24306', ''])(
+  'el documento de cese de %s se abre con la API configurada', async origen => {
+    filas = [{ ...centro, cese_documento: `${origen}/api/filtro/documento/Ceses/54` }];
+    await abrir();
+    const enlace = within(screen.getByTestId('celda-Cese')).getByRole('link', { name: 'Abrir documento' });
+    expect(enlace).toHaveAttribute('href', 'https://orca.example/api/filtro/documento/Ceses/54');
+  }
+);
+
+test.each([
+  ['Levantamiento', 'levantamiento', 'Levantamientos'], ['Traslado', 'traslado', 'Traslados'],
+  ['Retiro', 'retiro', 'Retiros'], ['Inventario', 'inventario', 'Inventarios'],
+])('el enlace de %s tambien corrige el localhost del backend', async (columna, campo, tabla) => {
+  filas = [{ ...centro, [`${campo}_documento`]: `http://localhost:5000/api/filtro/documento/${tabla}/54` }];
+  await abrir();
+  expect(within(screen.getByTestId('celda-' + columna)).getByRole('link', { name: 'Abrir documento' }))
+    .toHaveAttribute('href', `https://orca.example/api/filtro/documento/${tabla}/54`);
+});
+
 test('todas las actividades sin documento muestran el icono rojo', async () => {
   await abrir();
   for (const columna of ['Levantamiento', 'Instalacion', 'Mantenciones', 'Traslado', 'Cese', 'Retiro', 'Inventario']) {
