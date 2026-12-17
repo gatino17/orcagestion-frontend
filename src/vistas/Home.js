@@ -760,18 +760,24 @@ const trabajosCursoHoyOperativos = [
     (mostrarArmadoEnCurso(armado) || (!armado.seguimiento?.instalacion && armado.seguimiento?.despacho?.suspendido))
     && Number(armado.id_armado) === Number(actividad.armado_id))).map((actividad) => {
     const estado = String(actividad.estado || "Sin estado");
+    const tipo = actividad.area || actividad.nombre_actividad || "Actividad";
+    const esRetiro = normalizarTexto(tipo) === "retiro";
+    const esMantencion = normalizarTexto(tipo) === "mantencion";
     return {
       key: `actividad-${actividad.id_actividad}`,
       centro: actividad.centro?.nombre || "Sin centro",
       cliente: actividad.centro?.cliente || "Sin cliente",
-      tipo: actividad.area || actividad.nombre_actividad || "Actividad",
+      tipo,
       fecha: actividad.fecha_inicio,
       tecnicos: obtenerTecnicosActividad(actividad),
+      tecnicosJuntoCliente: esRetiro || esMantencion,
 	      estado,
 	      estadoClass: normalizarTexto(estado).replace(/\s+/g, "-").replace(/_/g, "-") || "sin-estado",
 	      destacado: Number(actividad?.soporte_id || 0) > 0,
-	      tipoClass: Number(actividad?.soporte_id || 0) > 0 ? "home-state-en-progreso" : "home-state-pendiente",
-	      extraClass: Number(actividad?.soporte_id || 0) > 0 ? "from-support" : "",
+	      tipoClass: esRetiro ? "home-type-retiro"
+            : Number(actividad?.soporte_id || 0) > 0 ? "home-state-en-progreso" : "home-state-pendiente",
+	      extraClass: [Number(actividad?.soporte_id || 0) > 0 && "from-support",
+            esRetiro && "is-retiro", esMantencion && "is-mantencion"].filter(Boolean).join(" "),
 	      orden: Number(actividad?.soporte_id || 0) > 0 ? 0 : 2,
 	      timestamp: new Date(actividad?.fecha_inicio || 0).getTime() || 0
     };
@@ -1441,20 +1447,32 @@ const trabajosVisibles = trabajosCursoHoyOperativos.slice((paginaTrabajosActual 
 			                {trabajosCursoHoyOperativos.length ? (
 			                    <div className="home-work-list">
 			                        {trabajosVisibles.map((trabajo) => {
+                                    const tecnicos = <span className="home-work-technicians">
+                                        <i className={`${trabajo.metaIcon || "fas fa-user-check"} mr-1`} aria-hidden="true" />
+                                        {trabajo.metaLabel || (trabajo.tecnicos.length ? trabajo.tecnicos.join(" / ") : "Tecnico pendiente")}
+                                    </span>;
+                                    const iconoEstado = ['en-progreso', 'en-proceso'].includes(trabajo.estadoClass)
+                                        ? 'fa-tools' : trabajo.estadoClass === 'pendiente' ? 'fa-clock' : 'fa-info-circle';
+                                    const etiquetaEstado = !trabajo.estadoEnDetalle && <span
+                                        className={`home-pill home-state-${trabajo.estadoClass}${trabajo.tecnicosJuntoCliente ? ' home-work-status' : ''}`}>
+                                        {trabajo.tecnicosJuntoCliente && <i className={`fas ${iconoEstado}`} aria-hidden="true" />}
+                                        {trabajo.estado}
+                                    </span>;
 			                            return (
 			                                <div className={`home-work-item ${trabajo.extraClass}`} key={trabajo.key}>
 			                                    <div className="home-work-main">
 				                                        <div className="home-work-title-row">
 				                                            <strong>{trabajo.centro}</strong>
 				                                            <span className={`home-pill ${trabajo.tipoClass || "home-state-en-progreso"}`}>{trabajo.tipo}</span>
+                                                        {trabajo.tecnicosJuntoCliente && etiquetaEstado}
 				                                        </div>
-				                                        <small>{trabajo.cliente}</small>
+                                                    {trabajo.tecnicosJuntoCliente ? <div className="home-work-client-row">
+                                                        <small>{trabajo.cliente}</small>
+                                                        {tecnicos}
+                                                    </div> : <small>{trabajo.cliente}</small>}
 				                                        <div className="home-work-meta">
 				                                            <span><i className="far fa-calendar-check mr-1" />{trabajo.fechaTexto || formatearFecha(trabajo.fecha)}</span>
-				                                            <span>
-				                                                <i className={`${trabajo.metaIcon || "fas fa-user-check"} mr-1`} />
-				                                                {trabajo.metaLabel || (trabajo.tecnicos.length ? trabajo.tecnicos.join(" / ") : "Tecnico pendiente")}
-				                                            </span>
+                                                    {!trabajo.tecnicosJuntoCliente && tecnicos}
                                             {trabajo.metaInstalacionLabel && <span>
                                                 <i className="fas fa-tools mr-1" aria-hidden="true" />{trabajo.metaInstalacionLabel}
                                             </span>}
@@ -1467,7 +1485,7 @@ const trabajosVisibles = trabajosCursoHoyOperativos.slice((paginaTrabajosActual 
 				                                            </div>
 				                                        )}
 				                                    </div>
-		                                    {!trabajo.estadoEnDetalle && <span className={`home-pill home-state-${trabajo.estadoClass}`}>{trabajo.estado}</span>}
+                                            {!trabajo.tecnicosJuntoCliente && etiquetaEstado}
 		                                </div>
 		                            );
 		                        })}

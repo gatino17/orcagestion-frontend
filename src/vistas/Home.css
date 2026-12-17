@@ -1099,6 +1099,42 @@ button.metric-card.active {
     font-weight: 600;
 }
 
+.home-work-item.is-retiro .home-work-main,
+.home-work-item.is-mantencion .home-work-main {
+    width: 100%;
+}
+
+.home-work-title-row .home-work-status {
+    margin-left: auto;
+}
+
+.home-work-client-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.3rem 1rem;
+    margin-top: 0.18rem;
+}
+
+.home-work-client-row small {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+    overflow-wrap: anywhere;
+}
+
+.home-work-client-row .home-work-technicians {
+    min-width: 0;
+    max-width: 100%;
+    margin-left: auto;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
 .home-work-meta {
     display: flex;
     flex-wrap: wrap;
@@ -1314,6 +1350,7 @@ button.metric-card.active {
 .home-state-en-progreso,
 .home-state-en-proceso { background: #fde68a; color: #92400e; }
 .home-state-pendiente { background: #dbeafe; color: #2563eb; }
+.home-type-retiro { background: #fee2e2; color: #b91c1c; }
 .home-state-finalizado { background: #dcfce7; color: #15803d; }
 .home-state-resuelto { background: #dcfce7; color: #166534; }
 .home-state-ismael { background: #ffedd5; color: #9a3412; }

@@ -93,3 +93,166 @@ test("una respuesta antigua de reinicios no sobrescribe el mes mas reciente", as
     await act(async () => { responderAnterior([]); });
     expect(within(reinicios).getByText("Reiniciados").nextElementSibling).toHaveTextContent("1");
 });
+
+test("los centros nuevos no cambian el porcentaje ni los pendientes de meses anteriores", async () => {
+    cargarCentrosClientes.mockResolvedValue([
+        { id: 1, nombre: "Centro antiguo", cliente: "Cliente A", estado: "activo", created_at: `${anio}-01-15T12:00:00Z` },
+        { id: 2, nombre: "Centro diciembre", cliente: "Cliente A", estado: "activo", created_at: `${anio}-12-16T12:00:00Z` },
+        { id: 3, nombre: "Centro siguiente anio", cliente: "Cliente A", estado: "activo", created_at: `${anio + 1}-01-01T12:00:00Z` },
+    ]);
+    obtenerMantencionPreventiva.mockImplementation(async ({ anio: year, mes: month }) => [1, 2].map(id => ({
+        centro_id: id, datos_base: { fechaReinicio: fecha(month - 1, year) },
+    })));
+    await abrir();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "10" } });
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    await waitFor(() => expect(within(indicador).getByText("Reiniciados").nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^1$/);
+    expect(within(indicador).getByText("Pendientes").nextElementSibling).toHaveTextContent(/^0$/);
+    expect(indicador.querySelector('.soporte-indicador-principal strong')).toHaveTextContent('100.0%');
+    fireEvent.click(within(indicador).getByRole("button", { name: "Ver detalle" }));
+    const detalle = screen.getByText("Detalle de reinicios de sistemas").closest('.modal-content');
+    expect(within(detalle).getByText("Centro antiguo")).toBeInTheDocument();
+    expect(within(detalle).queryByText("Centro diciembre")).toBeNull();
+    expect(within(detalle).queryByText("Centro siguiente anio")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "11" } });
+    await waitFor(() => expect(within(indicador).getByText("Reiniciados").nextElementSibling).toHaveTextContent(/^2$/));
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^2$/);
+    expect(within(detalle).getByText("Centro diciembre")).toBeInTheDocument();
+    expect(within(detalle).queryByText("Centro siguiente anio")).toBeNull();
+});
+
+test("un mes anterior al ingreso de todos los centros muestra cero sin generar pendientes", async () => {
+    cargarCentrosClientes.mockResolvedValue([{ id: 1, nombre: "Centro nuevo", cliente: "Cliente A", estado: "activo", created_at: `${anio}-12-16T12:00:00Z` }]);
+    await abrir();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "10" } });
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^0$/);
+    await waitFor(() => expect(within(indicador).getByText("Pendientes").nextElementSibling).toHaveTextContent(/^0$/));
+    expect(indicador.querySelector('.soporte-indicador-principal strong')).toHaveTextContent('0.0%');
+    fireEvent.click(within(indicador).getByRole("button", { name: "Ver detalle" }));
+    expect(screen.getByText("Sin centros para los filtros actuales.")).toBeInTheDocument();
+});
+
+test("un centro antiguo registrado hoy conserva sus meses segun su fecha operativa", async () => {
+    cargarCentrosClientes.mockResolvedValue([{ id: 1, nombre: "Centro con historial", cliente: "Cliente A", estado: "activo",
+        fecha_activacion: `${anio}-02-01`, created_at: `${anio}-12-16T12:00:00Z` }]);
+    await abrir();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "10" } });
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^1$/);
+});
+
+test("un centro reinstalado conserva meses anteriores con soporte documentado", async () => {
+    cargarCentrosClientes.mockResolvedValue([{ id: 1, nombre: "Centro reinstalado", cliente: "Cliente A", estado: "activo",
+        fecha_activacion: `${anio}-09-07`, fecha_primer_soporte: `${anio - 1}-02-19` }]);
+    await abrir();
+    expect(cargarCentrosClientes).toHaveBeenCalledWith({ incluir_historial_operativo: 1 });
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "3" } });
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^1$/);
+});
+
+test("el detalle ordena por cliente y centro y numera las filas visibles desde uno", async () => {
+    cargarCentrosClientes.mockResolvedValue([
+        { id: 1, nombre: "Sur", cliente: "Cliente B", estado: "activo" },
+        { id: 2, nombre: "Zulu", cliente: "Cliente A", estado: "activo" },
+        { id: 3, nombre: "Alfa", cliente: "Cliente A", estado: "activo" },
+        { id: 4, nombre: "Cesado", cliente: "Cliente A", estado: "cese" },
+    ]);
+    obtenerMantencionPreventiva.mockResolvedValue([
+        { centro_id: 1, datos_base: { fechaReinicio: fecha(0, anio - 1) } },
+        { centro_id: 2, datos_base: { fechaReinicio: fecha() } },
+    ]);
+    await abrir();
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    await waitFor(() => expect(within(indicador).getByText("Reiniciados").nextElementSibling).toHaveTextContent(/^1$/));
+    fireEvent.click(within(indicador).getByRole("button", { name: "Ver detalle" }));
+    const detalle = screen.getByText("Detalle de reinicios de sistemas").closest('.modal-content');
+    const filas = () => within(within(detalle).getByRole('table')).getAllByRole('row').slice(1)
+        .map(fila => within(fila).getAllByRole('cell').slice(0, 3).map(celda => celda.textContent));
+    expect(within(detalle).getAllByRole('columnheader')[0]).toHaveTextContent('Nro.');
+    expect(filas()).toEqual([
+        ['1', 'Cliente A', 'Alfa'],
+        ['2', 'Cliente A', 'Zulu'],
+        ['3', 'Cliente B', 'Sur'],
+    ]);
+    fireEvent.change(screen.getByLabelText('Cliente'), { target: { value: 'Cliente B' } });
+    expect(filas()).toEqual([['1', 'Cliente B', 'Sur']]);
+    fireEvent.change(screen.getByLabelText('Cliente'), { target: { value: '' } });
+    fireEvent.change(screen.getByPlaceholderText('Nombre del centro'), { target: { value: 'Zulu' } });
+    expect(filas()).toEqual([['1', 'Cliente A', 'Zulu']]);
+});
+
+test("incluye el mes del cese y lo excluye desde el siguiente del indicador y detalle", async () => {
+    cargarCentrosClientes.mockResolvedValue([
+        { id: 1, nombre: "Centro vigente", cliente: "Cliente A", estado: "activo", fecha_activacion: `${anio - 1}-01-01` },
+        { id: 2, nombre: "Centro cesado abril", cliente: "Cliente A", estado: "cese", fecha_activacion: `${anio - 1}-01-01`, fecha_cese: `${anio}-04-15` },
+        { id: 3, nombre: "Centro cesado marzo", cliente: "Cliente A", estado: "cese", fecha_activacion: `${anio - 1}-01-01`, fecha_termino: `${anio}-03-31` },
+        { id: 4, nombre: "Centro sin fecha", cliente: "Cliente B", estado: "cese", fecha_activacion: `${anio - 1}-01-01` },
+        { id: 5, nombre: "Central excluida", cliente: "Cliente A", estado: "activo" },
+        { id: 6, nombre: "Centro nuevo", cliente: "Cliente A", estado: "activo", fecha_activacion: `${anio}-12-01` },
+    ]);
+    obtenerMantencionPreventiva.mockImplementation(async ({ anio: year, mes: month }) => [1, 2, 3].map(centro_id => ({
+        centro_id, datos_base: { fechaReinicio: fecha(month - 1, year) },
+    })));
+    await abrir();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "3" } });
+    const indicador = screen.getByRole("article", { name: "Reinicios de sistemas" });
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^2$/);
+    await waitFor(() => expect(within(indicador).getByText("Reiniciados").nextElementSibling).toHaveTextContent(/^2$/));
+    expect(indicador.querySelector('.soporte-indicador-principal strong')).toHaveTextContent('100.0%');
+    expect(within(indicador).getByText("Pendientes").nextElementSibling).toHaveTextContent(/^0$/);
+    fireEvent.click(within(indicador).getByRole("button", { name: "Ver detalle" }));
+    const detalle = screen.getByText("Detalle de reinicios de sistemas").closest('.modal-content');
+    expect(within(detalle).getByText("Centro vigente")).toBeInTheDocument();
+    expect(within(detalle).getByText("Centro cesado abril")).toBeInTheDocument();
+    expect(within(detalle).queryByText("Centro cesado marzo")).toBeNull();
+    expect(within(detalle).queryByText("Centro sin fecha")).toBeNull();
+    expect(within(detalle).queryByRole("status")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Cliente"), { target: { value: "Cliente A" } });
+    expect(within(detalle).queryByRole("status")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Mes"), { target: { value: "4" } });
+    await waitFor(() => expect(within(indicador).getByText("Reiniciados").nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^1$/);
+    expect(within(detalle).queryByText("Centro cesado abril")).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("Nombre del centro"), { target: { value: "no coincide" } });
+    expect(within(indicador).getByText("Centros activos").nextElementSibling).toHaveTextContent(/^0$/);
+});
+
+test("Costa Pucheguin aparece antes de su cese y participa del porcentaje del mismo periodo", async () => {
+    cargarCentrosClientes.mockResolvedValue([
+        { id: 1, nombre: 'Costa Pucheguin', cliente: 'Caleta Bay', estado: 'cese',
+            fecha_instalacion: '2025-06-16', fecha_cese: '2026-08-21', fecha_termino: null },
+        { id: 2, nombre: 'Centro vigente', cliente: 'Caleta Bay', estado: 'activo', fecha_instalacion: '2025-01-01' },
+    ]);
+    obtenerMantencionPreventiva.mockImplementation(async ({ anio: year, mes: month }) => [
+        { centro_id: 1, datos_base: { fechaReinicio: fecha(month - 1, year) } },
+    ]);
+    await abrir();
+    fireEvent.change(screen.getByLabelText('A\u00f1o'), { target: { value: '2026' } });
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '5' } });
+    const indicador = screen.getByRole('article', { name: 'Reinicios de sistemas' });
+    await waitFor(() => expect(within(indicador).getByText('Reiniciados').nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(indicador).getByText('Centros activos').nextElementSibling).toHaveTextContent(/^2$/);
+    expect(indicador.querySelector('.soporte-indicador-principal strong')).toHaveTextContent('50.0%');
+    fireEvent.click(within(indicador).getByRole('button', { name: 'Ver detalle' }));
+    const detalle = screen.getByText('Detalle de reinicios de sistemas').closest('.modal-content');
+    expect(within(detalle).getByText('Costa Pucheguin')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '7' } });
+    await waitFor(() => expect(obtenerMantencionPreventiva).toHaveBeenLastCalledWith({ anio: 2026, mes: 8 }));
+    await waitFor(() => expect(within(indicador).getByText('Reiniciados').nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(indicador).getByText('Centros activos').nextElementSibling).toHaveTextContent(/^2$/);
+    expect(within(detalle).getByText('Costa Pucheguin')).toBeInTheDocument();
+    expect(indicador.querySelector('.soporte-indicador-principal strong')).toHaveTextContent('50.0%');
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '8' } });
+    await waitFor(() => expect(within(indicador).getByText('Reiniciados').nextElementSibling).toHaveTextContent(/^0$/));
+    expect(within(indicador).getByText('Centros activos').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(within(detalle).queryByText('Costa Pucheguin')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '5' } });
+    await waitFor(() => expect(within(indicador).getByText('Reiniciados').nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(detalle).getByText('Costa Pucheguin')).toBeInTheDocument();
+    const primeraFila = within(detalle).getAllByRole('row')[1];
+    expect(within(primeraFila).getAllByRole('cell')[0]).toHaveTextContent(/^1$/);
+    expect(within(primeraFila).getAllByRole('cell')[1]).toHaveTextContent('Caleta Bay');
+});

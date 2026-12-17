@@ -5,6 +5,7 @@ import { cargarSoportes } from "../controllers/soporteControllers";
 import { cargarCentrosClientes } from "../controllers/centrosControllers";
 import { obtenerMantencionPreventiva } from "../api";
 import IndicadoresSoporte from "../components/IndicadoresSoporte";
+import { centroActivoEnMes } from "../utils/centroActivoEnMes";
 import "./SoporteDetalle.css";
 
 const parseFechaLocal = (valor) => {
@@ -76,46 +77,6 @@ const obtenerSubcategoriaSoporte = (soporte) => {
     return valor || "Sin subcategoria";
 };
 
-const esCentroRetirado = (centro) => {
-    const estado = String(centro?.estado || centro?.status || "").toLowerCase().trim();
-    if (estado.includes("retir")) return true;
-    if (estado.includes("baja")) return true;
-    if (centro?.retirado === true) return true;
-    return false;
-};
-
-const esCentroEnCese = (centro) => {
-    const estado = String(centro?.estado || centro?.status || "").toLowerCase().trim();
-    if (estado.includes("cese")) return true;
-    if (estado.includes("inactivo")) return true;
-    if (centro?.activo === false) return true;
-    if (centro?.en_cese === true) return true;
-    if (centro?.fecha_cese) return true;
-    return false;
-};
-
-const esCentroCentral = (centro) => {
-    if (centro?.es_central === true) return true;
-    const raw = String(centro?.es_central ?? "").toLowerCase().trim();
-    if (raw === "true" || raw === "1" || raw === "si" || raw === "sí") return true;
-    const campos = [
-        centro?.nombre,
-        centro?.tipo,
-        centro?.tipo_centro,
-        centro?.categoria,
-        centro?.categoria_centro,
-        centro?.clasificacion
-    ];
-    return campos.some((valor) => String(valor || "").toLowerCase().includes("central"));
-};
-
-const esCentroActivoOperativo = (centro) => {
-    if (esCentroRetirado(centro) || esCentroEnCese(centro) || esCentroCentral(centro)) return false;
-    const estado = String(centro?.estado || centro?.status || "").toLowerCase().trim();
-    if (!estado) return true;
-    return estado === "activo" || estado.includes("activo") || estado.includes("operativo");
-};
-
 const calcularEstadoReinicio = (fechaStr) => {
     if (!fechaStr) return { diasFaltantes: null, estado: "Pendiente" };
     const fecha = parseFechaLocal(fechaStr);
@@ -180,7 +141,7 @@ const SoporteDetalle = () => {
 
     useEffect(() => {
         const fetchCentros = async () => {
-            const data = await cargarCentrosClientes();
+            const data = await cargarCentrosClientes({ incluir_historial_operativo: 1 });
             setCentros(Array.isArray(data) ? data : []);
         };
 
@@ -382,14 +343,14 @@ const SoporteDetalle = () => {
             return centro?.cliente?.nombre || centro?.cliente_nombre || centro?.nombre_cliente || "";
         };
 
-        const centrosBase = centros.filter((centro) => {
-            if (!esCentroActivoOperativo(centro)) return false;
+        const centrosFiltrados = centros.filter((centro) => {
             const clienteCentro = obtenerClienteCentro(centro);
             const nombreCentro = String(centro?.nombre || "").toLowerCase();
             const coincideCliente = clienteSeleccionado ? clienteCentro === clienteSeleccionado : true;
             const coincideCentro = busquedaCentro ? nombreCentro.includes(busquedaCentro.toLowerCase()) : true;
             return coincideCliente && coincideCentro;
         });
+        const centrosBase = centrosFiltrados.filter(centro => centroActivoEnMes(centro, indicadorAnio, indicadorMes));
 
         const detalle = centrosBase.map((centro) => {
             const idCentro = String(obtenerIdCentro(centro));
@@ -427,13 +388,6 @@ const SoporteDetalle = () => {
         if (porcentaje >= 90 && vencidos === 0) nivel = "ok";
         else if (porcentaje >= 70 || porVencer > 0) nivel = "alerta";
 
-        const ordenEstado = {
-            Vencido: 1,
-            Pendiente: 2,
-            "Por vencer": 3,
-            "Al dia": 4
-        };
-
         return {
             total,
             reiniciados,
@@ -444,9 +398,8 @@ const SoporteDetalle = () => {
             nivel,
             detalle: detalle.sort(
                 (a, b) =>
-                    (ordenEstado[a.estado] || 99) - (ordenEstado[b.estado] || 99) ||
-                    a.cliente.localeCompare(b.cliente) ||
-                    a.centro.localeCompare(b.centro)
+                    a.cliente.localeCompare(b.cliente, 'es', { sensitivity: 'base' }) ||
+                    a.centro.localeCompare(b.centro, 'es', { sensitivity: 'base' })
             )
         };
     }, [centros, reiniciosPreventivos, clienteSeleccionado, busquedaCentro, indicadorAnio, indicadorMes]);
@@ -1651,6 +1604,7 @@ const SoporteDetalle = () => {
                                 </button>
                             </div>
                             <div className="modal-body">
+                                <p className="text-muted small">Centros activos en el periodo seleccionado, segun su inicio conocido y fecha de cese. Incluye el mes del cese y los excluye desde el mes siguiente. Se excluyen centrales, retirados y ceses sin fecha verificable.</p>
                                 <div className="reinicios-modal-summary mb-3">
                                     <span className="reinicio-summary-pill reinicio-pill-total">
                                         Centros: {indicadorReinicios.total}
@@ -1670,6 +1624,7 @@ const SoporteDetalle = () => {
                                         <table className="table table-sm reinicios-table mb-0">
                                             <thead>
                                                 <tr>
+                                                    <th scope="col">Nro.</th>
                                                     <th>Cliente</th>
                                                     <th>Centro</th>
                                                     <th>Fecha reinicio</th>
@@ -1678,8 +1633,9 @@ const SoporteDetalle = () => {
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {indicadorReinicios.detalle.map((item) => (
+                                                {indicadorReinicios.detalle.map((item, index) => (
                                                     <tr key={`reinicio-${item.idCentro}`}>
+                                                        <td>{index + 1}</td>
                                                         <td>{item.cliente}</td>
                                                         <td>
                                                             <strong>{item.centro}</strong>

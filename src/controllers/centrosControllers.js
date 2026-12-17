@@ -35,9 +35,9 @@ export const cargarCentros = async (setCentros) => {
     }
 };
 
-export const cargarCentrosClientes = async () => {
+export const cargarCentrosClientes = async (params = {}) => {
     try {
-        const response = await obtenerCentros({ per_page: 0 });
+        const response = await obtenerCentros({ ...params, per_page: 0 });
         return response.centros;  // Ahora devuelve directamente el array de centros
     } catch (error) {
         console.error('Error al cargar centros:', error);

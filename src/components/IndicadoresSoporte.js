@@ -181,6 +181,9 @@ export default function IndicadoresSoporte({ tickets, reinicios, cargandoReinici
                         <small>Por vencer: {cargandoReinicios ? "--" : reinicios.porVencer}</small>
                         <button type="button" className="btn btn-outline-primary btn-sm" onClick={onVerReinicios}>Ver detalle</button>
                     </div>
+                    <details className="soporte-indicador-formula"><summary>Ver calculo</summary>
+                        <p>(Centros con reinicio registrado / centros activos en el periodo seleccionado) x 100. Incluye el mes del cese si el centro opero durante ese periodo; lo excluye desde el mes siguiente. No incluye centrales ni retirados.</p>
+                    </details>
                 </div>
             </article>
             <article className="card indicador-card soporte-indicador-compacto soporte-responsabilidad-card" aria-labelledby="soporte-indicador-responsabilidad">

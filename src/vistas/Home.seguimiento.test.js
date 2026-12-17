@@ -194,6 +194,119 @@ test('regular activities and Ismael cases remain alongside armados', async () =>
   expect(within(tarjeta()).getAllByRole('list', { name: 'Seguimiento del armado' })).toHaveLength(1);
 });
 
+test.each([
+  ['Retiro', 'Visita programada', 0, true, true],
+  [' RETIRO ', 'Visita programada', 0, true, true],
+  ['Retiro', 'Visita programada', 123, true, true],
+  [undefined, 'Retiro', 0, true, true],
+  ['Instalacion', 'Retiro de equipos antiguos', 0, false, false],
+  ['Mantencion', 'Revision en terreno', 123, false, true],
+  ['Mantencion', 'Revision en terreno', 0, false, true],
+  ['Mantenci\u00f3n', 'Revision en terreno', 0, false, true],
+])('la etiqueta del tipo %j conserva su color y el estado de la actividad', async (area, nombre_actividad, soporte_id, esRetiro, cabeceraCompacta) => {
+  cargarActividades.mockResolvedValue([{ id_actividad: 50, area, nombre_actividad, soporte_id,
+    estado: 'En progreso', fecha_inicio: '2000-01-01',
+    centro: { nombre: 'Centro actividad calendario', cliente: 'Cliente A' },
+  }]);
+  render(<Home />);
+  const nombreCentro = await within(tarjeta()).findByText('Centro actividad calendario');
+  const item = nombreCentro.closest('.home-work-item');
+  const etiqueta = item.querySelector('.home-work-title-row .home-pill');
+  expect(etiqueta).toHaveTextContent((area || nombre_actividad).trim());
+  if (esRetiro) expect(etiqueta).toHaveClass('home-type-retiro');
+  else {
+    expect(etiqueta).not.toHaveClass('home-type-retiro');
+    expect(etiqueta).toHaveClass(soporte_id ? 'home-state-en-progreso' : 'home-state-pendiente');
+  }
+  if (!cabeceraCompacta) {
+    expect(item.querySelector('.home-work-client-row')).not.toBeInTheDocument();
+    expect(item.querySelector('.home-work-meta .home-work-technicians')).toBeInTheDocument();
+    expect(within(item).getByText('En progreso').parentElement).toBe(item);
+    expect(item.querySelector('.home-work-status')).not.toBeInTheDocument();
+  }
+  expect(within(item).getByText('En progreso')).toHaveClass('home-state-en-progreso');
+  expect(item.querySelectorAll('.home-type-retiro')).toHaveLength(esRetiro ? 1 : 0);
+});
+
+test.each([
+  ['Mantencion', 'En progreso', 'fa-tools', { nombre_encargado: 'Jonathan Mora' }, null, 'Jonathan Mora'],
+  ['Mantenci\u00f3n', 'En progreso', 'fa-tools', { nombre_encargado: 'Jonathan Mora' },
+    { nombre_encargado: 'Yordi Huentelican' }, 'Jonathan Mora / Yordi Huentelican'],
+  [' MANTENCION ', 'Pendiente', 'fa-clock', null, null, 'Tecnico pendiente'],
+])('la mantencion %j usa la misma cabecera compacta que retiro sin duplicar datos', async (area, estado, icono, encargado_principal, encargado_ayudante, tecnicos) => {
+  cargarActividades.mockResolvedValue([{ id_actividad: 50, area, estado, soporte_id: 123, fecha_inicio: '2000-01-01',
+    encargado_principal, encargado_ayudante, centro: { nombre: 'prueba inventario', cliente: 'Caleta Bay' },
+  }]);
+  render(<Home />);
+  const centro = await within(tarjeta()).findByText('prueba inventario');
+  const item = centro.closest('.home-work-item');
+  expect(item).toHaveClass('is-mantencion');
+  expect(item).not.toHaveClass('is-retiro');
+  const cabecera = item.querySelector('.home-work-title-row');
+  const etiqueta = within(cabecera).getByText(estado);
+  expect(etiqueta).toHaveClass('home-work-status');
+  expect(etiqueta.querySelector(`.${icono}`)).toBeInTheDocument();
+  const fila = item.querySelector('.home-work-client-row');
+  expect(within(fila).getByText('Caleta Bay')).toBeInTheDocument();
+  expect(within(fila).getByText(tecnicos)).toBeInTheDocument();
+  expect(within(item).getAllByText(tecnicos)).toHaveLength(1);
+  expect(within(item).getAllByText(estado)).toHaveLength(1);
+  expect(item.querySelector('.home-work-meta .home-work-technicians')).not.toBeInTheDocument();
+  expect(item.querySelector(':scope > .home-pill')).not.toBeInTheDocument();
+});
+
+test.each([
+  [{ nombre_encargado: 'Yordi Huentelican', id_encargado: 10 }, null, 'Yordi Huentelican'],
+  [{ nombre_encargado: 'Yordi Huentelican', id_encargado: 10 },
+    { nombre_encargado: 'Jonathan Mora', id_encargado: 11 }, 'Yordi Huentelican / Jonathan Mora'],
+  [null, null, 'Tecnico pendiente'],
+])('el retiro ubica sus tecnicos junto al cliente sin duplicarlos en la fecha', async (encargado_principal, encargado_ayudante, label) => {
+  cargarActividades.mockResolvedValue([{ id_actividad: 50, area: 'Retiro', nombre_actividad: 'Retiro de equipos',
+    estado: 'En progreso', fecha_inicio: '2000-01-01', encargado_principal, encargado_ayudante,
+    centro: { nombre: 'Calbuco retiro', cliente: 'salmones aysen' },
+  }]);
+  render(<Home />);
+  const nombreCentro = await within(tarjeta()).findByText('Calbuco retiro');
+  const item = nombreCentro.closest('.home-work-item');
+  expect(item).toHaveClass('is-retiro');
+  const fila = item.querySelector('.home-work-client-row');
+  expect(within(fila).getByText('salmones aysen')).toBeInTheDocument();
+  expect(within(fila).getByText(label)).toBeInTheDocument();
+  expect(within(item).getAllByText(label)).toHaveLength(1);
+  expect(item.querySelector('.home-work-meta .home-work-technicians')).not.toBeInTheDocument();
+  expect(item.querySelector('.home-work-meta .fa-calendar-check')).toBeInTheDocument();
+  const estado = within(item).getByText('En progreso');
+  expect(estado.parentElement).toBe(item.querySelector('.home-work-title-row'));
+  expect(estado).toHaveClass('home-work-status');
+  expect(estado.querySelector('.fa-tools')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(item).getAllByText('En progreso')).toHaveLength(1);
+  expect(item.querySelector(':scope > .home-pill')).not.toBeInTheDocument();
+});
+
+test.each([['Pendiente', 'fa-clock'], ['Sin estado', 'fa-info-circle']])(
+  'el retiro %s mantiene su estado con un icono propio en la cabecera', async (estado, icono) => {
+    cargarActividades.mockResolvedValue([{ id_actividad: 50, area: 'Retiro', soporte_id: 123,
+      estado, fecha_inicio: '2000-01-01', centro: { nombre: 'Retiro pendiente', cliente: 'Cliente A' },
+    }]);
+    render(<Home />);
+    const nombreCentro = await within(tarjeta()).findByText('Retiro pendiente');
+    const item = nombreCentro.closest('.home-work-item');
+    const etiqueta = within(item).getByText(estado);
+    expect(etiqueta.parentElement).toBe(item.querySelector('.home-work-title-row'));
+    expect(etiqueta.querySelector(`.${icono}`)).toBeInTheDocument();
+    expect(item.querySelectorAll('.home-work-status')).toHaveLength(1);
+  }
+);
+
+test.each(['Finalizado', 'Cancelado'])('un retiro %s no vuelve a mostrarse por su nueva etiqueta', async estado => {
+  cargarActividades.mockResolvedValue([{ id_actividad: 50, area: 'Retiro', nombre_actividad: 'Retiro programado',
+    estado, fecha_inicio: fechaHoyChile(), centro: { nombre: 'Centro retiro oculto', cliente: 'Cliente A' },
+  }]);
+  render(<Home />);
+  await waitFor(() => expect(within(tarjeta()).getByText('Centro 1')).toBeInTheDocument());
+  expect(within(tarjeta()).queryByText('Centro retiro oculto')).not.toBeInTheDocument();
+});
+
 test('guide error does not discard valid armados', async () => {
   const error = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {
