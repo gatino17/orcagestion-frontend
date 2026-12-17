@@ -19,6 +19,7 @@ import useRespaldosArmadoCentro from '../hooks/useRespaldosArmadoCentro';
 import ImagenesGeorreferencialesCentro from '../components/ImagenesGeorreferencialesCentro';
 import CeseCentro from '../components/CeseCentro';
 import { agruparCesesCentro } from '../utils/cesesCentro';
+import { normalizarBooleano } from '../utils/normalizarBooleano';
 
 const compararFecha = (campo) => (a, b) => {
   const fechaA = Date.parse(a?.[campo]);
@@ -316,6 +317,7 @@ const ConsultaCentro = () => {
   };
 
   const centroInfo = historial?.centro || null;
+  const baseEnTierra = normalizarBooleano(centroInfo?.base_tierra);
   const ipList = historial?.equipos_ip || [];
   const totalEventos = timelineSections.reduce(
     (acc, section) => acc + section.items.length,
@@ -329,8 +331,12 @@ const ConsultaCentro = () => {
           value: centroInfo.ubicacion || 'No registrada'
         },
         {
+          label: '\u00c1rea',
+          value: String(centroInfo.area || '').trim() || 'No registrada'
+        },
+        {
           label: 'Base en tierra',
-          value: centroInfo.base_tierra ? 'Sí' : 'No'
+          value: baseEnTierra ? 'Sí' : 'No'
         },
         {
           label: 'Correo principal',
@@ -446,7 +452,7 @@ const ConsultaCentro = () => {
                 >
                   {centroInfo?.estado || 'Sin estado'}
                 </span>
-                {centroInfo?.base_tierra && (
+                {baseEnTierra && (
                   <span className="tag-pill">
                     <i className="fas fa-home mr-1" />
                     Base tierra

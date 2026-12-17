@@ -93,3 +93,31 @@ test('validacion rechaza otros formatos y permite quitar la seleccion sin borrar
   expect(screen.queryByText('cese.pdf')).not.toBeInTheDocument();
   expect(modificarCentro).not.toHaveBeenCalled();
 });
+
+test.each([
+  [false, 'false'], [true, 'true'], ['No', 'false'], ['Si', 'true'],
+  ['S\u00ed', 'true'], ['false', 'false'], ['true', 'true'],
+])('editar interpreta %j y guarda booleanos sin invertir Base Tierra ni Respaldo', async (valor, opcion) => {
+  centro.base_tierra = valor;
+  centro.respaldo_adicional = valor;
+  await abrir();
+  expect(screen.getByLabelText('Base Tierra')).toHaveValue(opcion);
+  expect(screen.getByLabelText('Respaldo Adicional')).toHaveValue(opcion);
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar Centro' }));
+  await waitFor(() => expect(modificarCentro).toHaveBeenCalledTimes(1));
+  expect(modificarCentro.mock.calls[0][1]).toMatchObject({
+    base_tierra: opcion === 'true', respaldo_adicional: opcion === 'true', area: 'Puerto Montt',
+  });
+});
+
+test.each([['No', 'true', true], ['Si', 'false', false]])(
+  'cambiar Base Tierra de %s a %s conserva la seleccion al guardar', async (inicial, opcion, esperado) => {
+    centro.base_tierra = inicial;
+    centro.respaldo_adicional = 'Si';
+    await abrir();
+    fireEvent.change(screen.getByLabelText('Base Tierra'), { target: { value: opcion } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Centro' }));
+    await waitFor(() => expect(modificarCentro).toHaveBeenCalledTimes(1));
+    expect(modificarCentro.mock.calls[0][1]).toMatchObject({ base_tierra: esperado, respaldo_adicional: true });
+  }
+);

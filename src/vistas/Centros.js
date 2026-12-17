@@ -6,6 +6,7 @@ import { cargarTodasRazonesSociales } from '../controllers/razonSocialController
 import './Centros.css';
 import { jwtDecode } from 'jwt-decode';
 import { validarDocumentoCese } from '../utils/documentosCese';
+import { normalizarBooleano } from '../utils/normalizarBooleano';
 
 const AREAS_CENTRO = [
     'Chilo\u00e9',
@@ -577,8 +578,8 @@ function Centros() {
             fecha_cese: estado === 'cese' ? (fechaTermino || null) : null,
             cantidad_radares: parseInt(cantidadRadares, 10),
             cantidad_camaras: parseInt(cantidadCamaras, 10),
-            base_tierra: baseTierra  === 'true' || false,
-            respaldo_adicional: respaldoAdicional === 'true' || false,
+            base_tierra: normalizarBooleano(baseTierra),
+            respaldo_adicional: normalizarBooleano(respaldoAdicional),
             valor_contrato: parseFloat(valorContrato),
             estado,
             es_central: esCentral,
@@ -648,8 +649,8 @@ function Centros() {
         setFechaTermino(normalizarFechaInput(centro.fecha_termino));
         setCantidadRadares(centro.cantidad_radares || 0);
         setCantidadCamaras(centro.cantidad_camaras || 0);
-        setBaseTierra(centro.base_tierra || false);
-        setRespaldoAdicional(centro.respaldo_adicional || false);
+        setBaseTierra(normalizarBooleano(centro.base_tierra));
+        setRespaldoAdicional(normalizarBooleano(centro.respaldo_adicional));
         setValorContrato(centro.valor_contrato || 0);
         setEstado(centro.estado || "activo");
         setEsCentral(!!centro.es_central);
@@ -1546,9 +1547,10 @@ function Centros() {
                                                 </select>
                                             </div>
                                             <div className="form-group col-md-6">
-                                                <label>Base Tierra</label>
+                                                <label htmlFor="centro-base-tierra">Base Tierra</label>
                                                 <select
                                                     className="form-control"
+                                                    id="centro-base-tierra"
                                                     value={baseTierra}
                                                     onChange={(e) => setBaseTierra(e.target.value === 'true')}
                                                 >
@@ -1598,9 +1600,10 @@ function Centros() {
 
                                         <div className="form-row">
                                             <div className="form-group col-md-6">
-                                                <label>Respaldo Adicional</label>
+                                                <label htmlFor="centro-respaldo-adicional">Respaldo Adicional</label>
                                                 <select
                                                     className="form-control"
+                                                    id="centro-respaldo-adicional"
                                                     value={respaldoAdicional}
                                                     onChange={(e) => setRespaldoAdicional(e.target.value === 'true')}
                                                 >
